@@ -1,0 +1,83 @@
+use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, SystemStatus, ToolId};
+use helper_domain::config::AppConfig;
+use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint};
+
+/// High-level intents emitted by UI components.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UiAction {
+    ToggleExpandedIsland,
+    CollapseToCompact,
+    LaunchTool(ToolId),
+    TogglePlayPause,
+    PrevTrack,
+    NextTrack,
+    SeekMedia(f32),
+    SetVolume(f32),
+    ToggleMute,
+    StartResize(Point),
+}
+
+/// Commands emitted from the system tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrayAction {
+    ToggleVisible,
+    ToggleExpandedIsland,
+    ResetPosition,
+    Quit,
+}
+
+/// All inputs fed into the application reducer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AppInput {
+    PointerMoved {
+        local: Point,
+        screen: VirtualPoint,
+    },
+    PointerDown {
+        local: Point,
+        screen: VirtualPoint,
+    },
+    PointerUp {
+        screen: VirtualPoint,
+    },
+    DoubleClick,
+    EmptyAreaClicked,
+    PointerLeft,
+    CaptureLost,
+    MouseWheel(f32),
+    Tick {
+        dt_secs: f32,
+        cursor_screen: Option<VirtualPoint>,
+    },
+    DisplayChanged(Vec<MonitorInfo>),
+    DpiChanged {
+        dpi: u32,
+        refresh_hz: f32,
+    },
+    MediaChanged(MediaPlaybackInfo),
+    MediaThumbnailUpdated(bool),
+    AudioChanged(AudioStatus),
+    SystemStatusChanged(SystemStatus),
+    Ui(UiAction),
+    Tray(TrayAction),
+}
+
+/// Side-effect commands returned by the reducer for infrastructure execution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AppEffect {
+    ApplyWindowRect {
+        pos: VirtualPoint,
+        size_px: (i32, i32),
+    },
+    SetVisible(bool),
+    ToggleMediaPlayPause,
+    SkipPreviousTrack,
+    SkipNextTrack,
+    SeekMediaSecs(f64),
+    SetSystemVolume(f32),
+    AdjustSystemVolume(f32),
+    ToggleSystemMute,
+    SaveConfig(AppConfig),
+    RequestRedraw,
+    ExitApp,
+}
