@@ -1,0 +1,8 @@
+[package]
+name = "helper-ui-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+helper-domain = { path = "../domain" }

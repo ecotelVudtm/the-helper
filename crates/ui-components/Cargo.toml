@@ -1,0 +1,10 @@
+[package]
+name = "helper-ui-components"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+helper-domain = { path = "../domain" }
+helper-application = { path = "../application" }
+helper-ui-core = { path = "../ui-core" }
