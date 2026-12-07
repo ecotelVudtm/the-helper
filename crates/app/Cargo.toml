@@ -1,0 +1,16 @@
+[package]
+name = "the-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "the-helper"
+path = "src/main.rs"
+
+[dependencies]
+helper-domain = { path = "../domain" }
+helper-application = { path = "../application" }
+helper-ui-core = { path = "../ui-core" }
+helper-ui-components = { path = "../ui-components" }
+helper-infrastructure = { path = "../infrastructure" }
