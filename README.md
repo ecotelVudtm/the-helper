@@ -1,6 +1,6 @@
 # The Helper 💧
 
-> **A liquid-orb Dynamic Island & Cross-App File Shelf for Windows 10/11 — written 100% in Pure Native Rust (~424 KB).**  
+> **A liquid-orb Dynamic Island, Cross-App File Shelf & Clipboard Lens for Windows 10/11 — written 100% in Pure Native Rust (~484 KB).**  
 > No Electron, no WebView2, no embedded Chromium. Just a single native `.exe` rendered directly on Windows GPU.
 
 [![Language](https://img.shields.io/badge/Rust-Pure%20Native-orange.svg)](#)
@@ -17,14 +17,17 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
    - Automatically detects what's playing from **YouTube (Chrome/Edge/Firefox/Brave/Cốc Cốc), Spotify, VLC, Media Player…** — **without touching or focusing those tabs**.
    - Compact **Expanded Island** places **Prev / Play-Pause / Next**, **mute & volume slider**, **interactive seek bar**, marquee title, album artwork, clock, and battery cleanly in one streamlined view.
    - **Adaptive Song Color:** The water orb, top pill, sliders, and file badge smoothly shift hue to match the dominant color of the current track's artwork.
-2. **📁 Cross-App & Multi-Source Drag-and-Drop File Shelf:**
-   - Drag any local file/folder, **Zalo / Messenger attachment (`FileGroupDescriptorW`), dragged browser image (`PNG` / `DIB`), or web file/image URL** directly onto the droplet → it **swells up**, caches remote/virtual payloads automatically into `%LOCALAPPDATA%\the-helper\downloads\` with a **3-dot orbiting download spinner**, and keeps an **always-visible file count badge** across every mode (`Droplet`, `TopPill`, `ExpandedIsland`, and bottom-corner bubbles).
-   - Switch freely to Gmail, Discord, Zalo, Google Drive, Explorer, or VS Code → click the orb or the count badge to open the shelf and **drag ready files straight out** into your destination.
-3. **💧 Fluid Liquid Physics, Ceiling Pill & Realistic Bottom-Corner Tuck:**
+2. **📁 Unified 3-Tab File Shelf & Clipboard Hub (`Files` | `Text` | `Images`):**
+   - **Files:** Drag any local file/folder, **Zalo / Messenger attachment (`FileGroupDescriptorW`), dragged browser image (`PNG` / `DIB`), or web file/image URL** directly onto the droplet → it **swells up**, caches remote/virtual payloads automatically into `%LOCALAPPDATA%\the-helper\downloads\` with a **3-dot orbiting download spinner**, and keeps an **always-visible file count badge** across every mode (`Droplet`, `TopPill`, `ExpandedIsland`, and bottom-corner bubbles). Drag any ready item straight out into Gmail, Discord, Zalo, Explorer, or VS Code.
+   - **Text & Images (`Win+V` replacement):** Automatically captures text and images you copy across Windows (`Ctrl+C`), storing them separately from files — click any text or image row to re-copy it instantly, or drag any saved image out as a real `.bmp` file!
+3. **🔍 Google Lens-Style OCR & Region Screen Capture (`Region Lens`):**
+   - Trigger **OCR Scan** or **Region Capture** from the Hub header or right-click tray menu → a crystal-clear, resizable Google Lens frame opens over your screen.
+   - Place & resize the frame over unselectable text (video subtitles, images, PDFs, UI labels) and click **Confirm (`✓`)** to extract text offline using Windows native **WinRT OCR** (`Windows.Media.Ocr`) and copy it straight to your clipboard + Text Hub, or **Capture Region** (`BitBlt`) straight to your clipboard + Images Hub!
+4. **💧 Fluid Liquid Physics, Ceiling Pill & Realistic Bottom-Corner Tuck:**
    - Two borderless eyes track your pointer smoothly with zero jitter and blink naturally, while dragging tilts and sloshes the water body.
    - Drag near the **top edge** to morph into a **ceiling-clinging Dynamic Island pill** with a flared liquid meniscus; pull down to return smoothly to the round orb right under your cursor.
    - Drag right up against the **bottom-left or bottom-right corner walls** (`≤ 14 px`) to tuck cleanly into a compact **quarter-circle water bubble** clinging flush to the corner edges — stays round until genuinely touching the corner, keeps the file badge peeking inside the arc, ignores accidental clicks, and expands smoothly when dragged back out.
-4. **👻 Ghost Mode Enabled by Default:**
+5. **👻 Ghost Mode Enabled by Default:**
    - Automatically hidden from screenshots, screen recordings, screen sharing (Discord, Zoom, Google Meet, Teams, OBS), and virtual cameras — you see it, your viewers don't. You can toggle this anytime via right-click or the System Tray menu.
 
 ---
@@ -34,8 +37,10 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
 | Action | Result |
 | :--- | :--- |
 | **Drag & drop files, images, or web links onto the orb** | Orb swells up; remote/virtual items download cleanly with an orbiting spinner and open **File Shelf** |
-| **Single-click** the orb, pill empty space, or the **count badge** | Opens or closes the **File Shelf** (accessible from any compact or expanded mode) |
-| **Drag any item row** out of the shelf | Drops that file directly into Chrome, Gmail, Discord, Zalo, Explorer, IDE… |
+| **Single-click** the orb, pill empty space, or the **count badge** | Opens or closes the 3-tab **Clipboard & File Hub** (`Tệp \| Chữ \| Ảnh`) |
+| **Click OCR (`[T]`) or Camera** button in Hub / tray menu | Opens resizable Google Lens viewport to extract screen text offline (`WinRT OCR`) or capture screen region (`✓` confirms, `×` cancels) |
+| **Click any saved Text/Image row** (or **drag** an Image row) | Re-copies text/image to OS clipboard instantly, or drags saved image out into another app |
+| **Drag any File item row** out of the shelf | Drops that file directly into Chrome, Gmail, Discord, Zalo, Explorer, IDE… |
 | **Double-click** the orb or pill | Expands into full **Dynamic Island** (double-click again to collapse) |
 | **Drag to the top screen edge** | Morphs into the **Top Pill** (glides flush onto the ceiling meniscus on release) |
 | **Drag into bottom-left / bottom-right corner** | Tucks into a passive **quarter-circle corner bubble** to stay out of the way; drag out to restore |
@@ -55,9 +60,10 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
 | **Media reading & controls** | `WinRT SMTC` (`GlobalSystemMediaTransportControls`) | Reads active media title, artist, artwork, and timeline, and sends Play/Pause/Prev/Next/Seek commands. **Never** touches, resizes, or steals focus from your browser tabs or windows. |
 | **Volume & audio waves** | `Win32 WASAPI` (`IAudioEndpointVolume`, `IAudioMeterInformation`, `IPropertyStore`) | Reads master volume, mute state, output device name, and live peak amplitude for the visualizer; updates master volume only when you scroll or drag the slider. |
 | **File Shelf drag-and-drop** | `Win32 OLE` (`RegisterDragDrop`, `DoDragDrop`, `FileGroupDescriptorW`), `URLDownloadToFileW` | Local files stay **reference-only** (never copied/deleted). Virtual attachments, dragged images, and dropped URLs are cached safely under `%LOCALAPPDATA%\the-helper\downloads\` so target apps receive real local files on drag-out. |
+| **Clipboard Hub & OCR / Region Capture** | `AddClipboardFormatListener`, `Win32 BitBlt` (`CAPTUREBLT`), `WinRT Windows.Media.Ocr` | Listens locally to clipboard text/DIB updates when active, runs offline OCR via installed Windows OCR language packs, and stores captured `.bmp` snippets under `%LOCALAPPDATA%\the-helper\captures\`. |
 | **Ghost Mode (Capture Protection)** | `Win32 SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE` / `WDA_NONE`) | Enabled by default so the overlay stays 100% visible on your monitor while completely invisible to screenshots, OBS, screen shares, and virtual cameras. |
 | **Clock & battery** | `GetLocalTime`, `GetSystemPowerStatus` | Polls local clock and battery percentage/charging status once per second. |
-| **Local storage** | `%LOCALAPPDATA%\the-helper\config.json` & `shelf.json` | Stores window coordinates, dimensions, Ghost Mode preference, and shelf paths only. **Zero Registry edits**, **zero background services**, MSIX clean-uninstall compatible. |
+| **Local storage** | `%LOCALAPPDATA%\the-helper\` (`config.json`, `shelf.json`, `clipboard_*.json`) | Stores window coordinates, dimensions, Ghost Mode preference, shelf paths, and clipboard history only. **Zero Registry edits**, **zero background services**, MSIX clean-uninstall compatible. |
 | **Network & telemetry** | **None** | **0 Internet connections**, **0 telemetry**, **0 data collection**. Works 100% offline. |
 
 ---
@@ -68,14 +74,14 @@ Measured on **Windows 11 x64** (`target\release\the-helper.exe`, size-optimized 
 
 | Metric | Measured Result | Notes |
 | :--- | :--- | :--- |
-| **`.exe` binary size** | **424.0 KB** (`434,176` bytes) | Single standalone native executable, zero external runtime required |
-| **`.msix` installer size** | **243.2 KB** (`249,079` bytes) | Includes executable + Microsoft Store PNG icon set |
+| **`.exe` binary size** | **484.0 KB** (`495,616` bytes) | Single standalone native executable, zero external runtime required |
+| **`.msix` installer size** | **270.9 KB** (`277,457` bytes) | Includes executable + Microsoft Store PNG icon set |
 | **Private Memory (RAM)** | **~36.8 MB** | Dedicated process memory while visible and animating |
 | **Working Set (incl. Windows GPU DLLs)** | **~58.5 MB** | Includes shared `Direct3D 11` / `Direct2D` / `DirectComposition` system DLLs |
 | **Threads** | **5 threads** | UI STA + GPU renderer, SMTC monitor, WASAPI/System monitor |
 | **Active CPU usage** | **~0.34%** | 5-second average on a 12-logical-core CPU while visible & animating |
 | **Idle CPU when hidden (`Hide Bot`)** | **0%** | Pauses render loop (`INFINITE` wait) + calls `IDXGIDevice3::Trim()` to trim VRAM |
-| **Automated verification** | **24/24 unit tests** + `--self-test` | Covers domain physics/placement, reducer state machine, async downloads, UI views, Win32/D2D/DComp & OLE DragDrop |
+| **Automated verification** | **25/25 unit tests** + `--self-test` | Covers domain physics/placement, reducer state machine, async downloads, OCR/Clipboard Hub, UI views, Win32/D2D/DComp & OLE DragDrop |
 
 > *Comparison: typical Electron-based desktop widgets consume 150–350 MB RAM and tens of MBs on disk. Writing in pure Rust directly against Windows GPU APIs keeps The Helper at ~1/10th the memory footprint with instant startup.*
 
@@ -117,8 +123,8 @@ The project enforces **Clean Architecture** across a 6-crate Cargo Workspace wit
 | `crates/domain` | Domain | 0 deps, 0 `unsafe` | Multi-monitor geometry, corner/top-dock hysteresis, second-order spring & water physics, artwork color extraction, `FileShelf` models |
 | `crates/application` | Application | 0 `unsafe` | `AppState`, trait ports, pure state reducer handling animations, SMTC, WASAPI, Ghost Mode, and file shelf drags |
 | `crates/ui-core` | UI Core | 0 `unsafe` | Design tokens, `RenderCanvas` + `MockCanvas`, Base Lv0 primitives (`DropletShape`, `MarqueeText`, `Stack`, `Interactive`…) |
-| `crates/ui-components` | UI Components | 0 `unsafe` | Strict hierarchy: `Lv1 Atoms` (`BotEyes`, `CountBubble`, `ShelfFileRow`, `ProgressSlider`, `AudioVisualizer`) → `Lv2 Molecules` (`TopPillBar`, `IslandMediaDeck`, `IslandUtilityStrip`) → `Lv3 Views` (`DropletBotView`, `TopPillView`, `ExpandedIslandView`, `FileShelfView`) |
-| `crates/infrastructure` | Infrastructure | Win32 / GPU | `Direct3D 11`, `Direct2D`, `DirectWrite`, `DirectComposition`, `IDropTarget` / `DoDragDrop`, `SetWindowDisplayAffinity`, WinRT SMTC, WASAPI, Tray, JSON Store |
+| `crates/ui-components` | UI Components | 0 `unsafe` | Strict hierarchy: `Lv1 Atoms` (`BotEyes`, `CountBubble`, `ShelfFileRow`, `ClipboardTextRow`, `ClipboardImageRow`, `ProgressSlider`) → `Lv2 Molecules` (`TopPillBar`, `IslandMediaDeck`) → `Lv3 Views` (`DropletBotView`, `TopPillView`, `ExpandedIslandView`, `FileShelfView`, `RegionLensView`) |
+| `crates/infrastructure` | Infrastructure | Win32 / GPU | `Direct3D 11`, `Direct2D`, `DirectWrite`, `DirectComposition`, `IDropTarget` / `DoDragDrop`, `ClipboardMonitor`, `LensWorker` (`BitBlt` + `Windows.Media.Ocr`), `SetWindowDisplayAffinity`, WinRT SMTC, WASAPI, Tray, JSON Store |
 | `crates/app` | Composition Root | Entrypoint | Wires adapters and runs the `MsgWaitForMultipleObjectsEx` event loop |
 
 </details>
