@@ -37,7 +37,7 @@ impl ExpandedIslandView {
             Some(
                 Interactive::new(
                     CountBubble::new(shelf_count, 9.0, accent, content_alpha)
-                        .with_downloading(state.has_active_downloads()),
+                        .with_downloading(state.has_active_downloads() || state.ocr_busy),
                 )
                 .with_on_click(UiAction::OpenFileShelf),
             )

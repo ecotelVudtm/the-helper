@@ -22,6 +22,8 @@ const CMD_TOGGLE_SCREEN: u32 = 1002;
 const CMD_RESET_POS: u32 = 1003;
 const CMD_TOGGLE_GHOST: u32 = 1004;
 const CMD_QUIT: u32 = 1005;
+const CMD_OCR_LENS: u32 = 1006;
+const CMD_CAPTURE_LENS: u32 = 1007;
 
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -100,6 +102,18 @@ pub fn show_context_menu(
             "Expand Dynamic Island"
         };
         append_item(menu, MF_STRING, CMD_TOGGLE_SCREEN as usize, screen_label);
+        append_item(
+            menu,
+            MF_STRING,
+            CMD_OCR_LENS as usize,
+            "Quét chữ màn hình (OCR)",
+        );
+        append_item(
+            menu,
+            MF_STRING,
+            CMD_CAPTURE_LENS as usize,
+            "Chụp vùng màn hình",
+        );
         append_item(menu, MF_STRING, CMD_RESET_POS as usize, "Reset Position");
         let ghost_flags = MF_STRING
             | if ghost_mode {
@@ -135,6 +149,8 @@ pub fn show_context_menu(
         match cmd.0 as u32 {
             CMD_TOGGLE_VISIBLE => Some(TrayAction::ToggleVisible),
             CMD_TOGGLE_SCREEN => Some(TrayAction::ToggleExpandedIsland),
+            CMD_OCR_LENS => Some(TrayAction::StartOcrLens),
+            CMD_CAPTURE_LENS => Some(TrayAction::StartCaptureLens),
             CMD_RESET_POS => Some(TrayAction::ResetPosition),
             CMD_TOGGLE_GHOST => Some(TrayAction::ToggleGhostMode),
             CMD_QUIT => Some(TrayAction::Quit),

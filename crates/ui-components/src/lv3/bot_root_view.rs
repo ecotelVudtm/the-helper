@@ -5,17 +5,21 @@ use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEv
 use helper_ui_core::tokens::{Color, GlassMaterial};
 use helper_ui_core::RenderCanvas;
 
-use crate::lv3::{DropletBotView, ExpandedIslandView, FileShelfView, TopPillView};
+use crate::lv3::{
+    DropletBotView, ExpandedIslandView, FileShelfView, RegionLensView, TopPillView,
+};
 
 /// Lv3 Root View: Synchronizes hierarchical components from [`AppState`] and handles continuous morphing.
 pub struct BotRootView {
     screen_morph: f32,
     pill_morph: f32,
     shelf_morph: f32,
+    lens_morph: f32,
     droplet: DropletBotView,
     top_pill: TopPillView,
     expanded_island: ExpandedIslandView,
     file_shelf: FileShelfView,
+    region_lens: RegionLensView,
 }
 
 impl BotRootView {
@@ -23,12 +27,14 @@ impl BotRootView {
         let screen_morph = state.screen_morph.current.clamp(0.0, 1.0);
         let pill_morph = state.pill_morph.current.clamp(0.0, 1.0);
         let shelf_morph = state.shelf_morph.current.clamp(0.0, 1.0);
+        let lens_morph = state.lens_morph.current.clamp(0.0, 1.0);
         let material = GlassMaterial::from_preset_and_tint(
             state.config.glass_preset,
             state.config.glass_opacity,
             state.current_tint,
         );
 
+        let busy_spinner = state.has_active_downloads() || state.ocr_busy;
         let droplet = DropletBotView::new(
             screen_morph,
             pill_morph,
@@ -38,22 +44,25 @@ impl BotRootView {
             material,
             state.emotion,
             state.shelf_files.len(),
-            state.has_active_downloads(),
+            busy_spinner,
             state.is_drop_hover,
             Color::from_tint_accent(state.current_tint),
         );
         let top_pill = TopPillView::from_state(state, material);
         let expanded_island = ExpandedIslandView::from_state(state, material);
         let file_shelf = FileShelfView::from_state(state, material);
+        let region_lens = RegionLensView::from_state(state);
 
         Self {
             screen_morph,
             pill_morph,
             shelf_morph,
+            lens_morph,
             droplet,
             top_pill,
             expanded_island,
             file_shelf,
+            region_lens,
         }
     }
 }
@@ -66,7 +75,9 @@ impl Component for BotRootView {
     }
 
     fn paint(&self, bounds: Rect, canvas: &mut dyn RenderCanvas, ctx: &PaintCtx) {
-        if self.shelf_morph > 0.08 {
+        if self.lens_morph > 0.08 {
+            self.region_lens.paint(bounds, canvas, ctx);
+        } else if self.shelf_morph > 0.08 {
             self.file_shelf.paint(bounds, canvas, ctx);
         } else if self.screen_morph > 0.08 {
             self.expanded_island.paint(bounds, canvas, ctx);
@@ -83,7 +94,9 @@ impl Component for BotRootView {
         event: &UiEvent,
         ctx: &mut EventCtx<Self::Action>,
     ) -> bool {
-        if self.shelf_morph > 0.35 {
+        if self.lens_morph > 0.35 {
+            self.region_lens.on_event(bounds, event, ctx)
+        } else if self.shelf_morph > 0.35 {
             self.file_shelf.on_event(bounds, event, ctx)
         } else if self.screen_morph > 0.35 {
             self.expanded_island.on_event(bounds, event, ctx)
@@ -321,5 +334,33 @@ mod tests {
             &mut clr_ctx
         ));
         assert!(clr_ctx.actions.contains(&UiAction::ClearShelf));
+
+        // 5. RegionLensView renders Confirm (Check) & Cancel (Close) buttons and handles clicks
+        reduce(&mut state, AppInput::Ui(UiAction::StartOcrLens));
+        state.lens_morph.current = 1.0;
+        let lens_bounds = Rect::new(0.0, 0.0, 340.0, 170.0);
+        let mut lens_canvas = MockCanvas::new();
+        let mut lens_root = BotRootView::from_state(&state);
+        lens_root.paint(lens_bounds, &mut lens_canvas, &paint_ctx);
+        let check_rect = lens_canvas
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::DrawIcon(r, IconId::Check, _) => Some(*r),
+                _ => None,
+            })
+            .expect("check icon in RegionLensView");
+        let mut lens_ctx = EventCtx::default();
+        assert!(lens_root.on_event(
+            lens_bounds,
+            &UiEvent::PointerDown(check_rect.center()),
+            &mut lens_ctx
+        ));
+        assert!(lens_root.on_event(
+            lens_bounds,
+            &UiEvent::PointerUp(check_rect.center()),
+            &mut lens_ctx
+        ));
+        assert!(lens_ctx.actions.contains(&UiAction::ConfirmLens));
     }
 }

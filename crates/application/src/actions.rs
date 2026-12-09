@@ -1,6 +1,9 @@
-use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, ShelfFileItem, SystemStatus};
+use helper_domain::bot::{
+    AudioStatus, ClipboardImageItem, ClipboardTextItem, MediaPlaybackInfo, ShelfFileItem,
+    ShelfTab, SystemStatus,
+};
 use helper_domain::config::AppConfig;
-use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint};
+use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint, VirtualRect};
 
 /// High-level intents emitted by UI components.
 #[derive(Debug, Clone, PartialEq)]
@@ -8,9 +11,19 @@ pub enum UiAction {
     ToggleExpandedIsland,
     OpenFileShelf,
     CollapseToCompact,
+    SelectShelfTab(ShelfTab),
     ArmFileDrag { index: usize, local: Point },
     RemoveShelfFile(usize),
+    CopyTextItem(usize),
+    RemoveTextItem(usize),
+    CopyImageItem(usize),
+    ArmImageDrag { index: usize, local: Point },
+    RemoveImageItem(usize),
     ClearShelf,
+    StartOcrLens,
+    StartCaptureLens,
+    ConfirmLens,
+    CancelLens,
     TogglePlayPause,
     PrevTrack,
     NextTrack,
@@ -25,6 +38,8 @@ pub enum UiAction {
 pub enum TrayAction {
     ToggleVisible,
     ToggleExpandedIsland,
+    StartOcrLens,
+    StartCaptureLens,
     ToggleGhostMode,
     ResetPosition,
     Quit,
@@ -68,6 +83,10 @@ pub enum AppInput {
         temp_path: String,
         item: Option<ShelfFileItem>,
     },
+    ClipboardTextCaptured(String),
+    ClipboardImageCaptured(ClipboardImageItem),
+    OcrCompleted(Option<String>),
+    RegionCaptureCompleted(Option<ClipboardImageItem>),
     Ui(UiAction),
     Tray(TrayAction),
 }
@@ -90,7 +109,13 @@ pub enum AppEffect {
     ToggleSystemMute,
     SaveConfig(AppConfig),
     SaveShelf(Vec<ShelfFileItem>),
+    SaveClipboardTexts(Vec<ClipboardTextItem>),
+    SaveClipboardImages(Vec<ClipboardImageItem>),
+    CopyTextToClipboard(String),
+    CopyImageToClipboard(String),
     BeginFileDragOut(String),
+    RunRegionOcr(VirtualRect),
+    RunRegionCapture(VirtualRect),
     RequestRedraw,
     ExitApp,
 }

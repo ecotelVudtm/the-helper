@@ -1,6 +1,7 @@
 pub mod album_art_badge;
 pub mod audio_visualizer;
 pub mod bot_eyes;
+pub mod clipboard_row;
 pub mod count_bubble;
 pub mod droplet_shell;
 pub mod icon_button;
@@ -11,6 +12,7 @@ pub mod shelf_file_row;
 pub use album_art_badge::AlbumArtBadge;
 pub use audio_visualizer::AudioVisualizer;
 pub use bot_eyes::BotEyes;
+pub use clipboard_row::{ClipboardImageRow, ClipboardTextRow};
 pub use count_bubble::CountBubble;
 pub use droplet_shell::DropletShell;
 pub use icon_button::IconButton;

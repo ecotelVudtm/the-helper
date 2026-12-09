@@ -1,7 +1,9 @@
 pub mod audio;
+pub mod clipboard;
 pub mod config_store;
 pub mod display;
 pub mod drag_drop;
+pub mod lens;
 pub mod media;
 pub mod renderer;
 pub mod tray;

@@ -5,6 +5,56 @@ pub enum BotMode {
     TopPill,
     ExpandedIsland,
     FileShelf,
+    RegionLens,
+}
+
+/// Active tab inside the unified Clipboard & File Hub (`FileShelf`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShelfTab {
+    #[default]
+    Files,
+    Text,
+    Images,
+}
+
+/// Operating mode for the Google Lens-style resizable viewport overlay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LensKind {
+    Ocr,
+    Capture,
+}
+
+/// Copied or OCR-scanned text entry stored in the Clipboard Hub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardTextItem {
+    pub id: u64,
+    pub text: String,
+    pub preview: String,
+}
+
+impl ClipboardTextItem {
+    pub fn new(id: u64, text: String) -> Self {
+        let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut chars = collapsed.chars();
+        let preview: String = chars.by_ref().take(120).collect();
+        let preview = if chars.next().is_some() {
+            format!("{preview}...")
+        } else {
+            preview
+        };
+        Self { id, text, preview }
+    }
+}
+
+/// Captured or clipboard image entry backed by a `.bmp` file on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardImageItem {
+    pub id: u64,
+    pub path: String,
+    pub file_name: String,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
 }
 
 /// Spatial placement zone controlling whether the compact bot is a floating orb, a top-docked pill,
@@ -308,5 +358,8 @@ mod tests {
         assert!((mid.r - 0.5).abs() < 0.001);
         assert!((mid.g - 0.4).abs() < 0.001);
         assert!((mid.b - 0.5).abs() < 0.001);
+
+        let item = ClipboardTextItem::new(1, "  hello\n\tworld   clip  ".to_string());
+        assert_eq!(item.preview, "hello world clip");
     }
 }

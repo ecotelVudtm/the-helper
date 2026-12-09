@@ -1,5 +1,8 @@
-use helper_domain::bot::{BotMode, DropletEmotion, PlacementZone};
-use helper_domain::geometry::{Point, Size, VirtualPoint};
+use helper_domain::bot::{
+    BotMode, ClipboardImageItem, ClipboardTextItem, DropletEmotion, LensKind, PlacementZone,
+    ShelfTab,
+};
+use helper_domain::geometry::{Point, Size, VirtualPoint, VirtualRect};
 use helper_domain::physics::Spring1D;
 use helper_domain::placement::{
     clamp_window_to_monitor, default_droplet_position, detect_placement_zone, position_for_anchor,
@@ -13,7 +16,10 @@ const DRAG_ARM_THRESHOLD_PX: i32 = 4;
 const FILE_DRAG_THRESHOLD_PX: i32 = 5;
 const MIN_ISLAND_SIZE: Size = Size::new(360.0, 150.0);
 const MAX_ISLAND_SIZE: Size = Size::new(560.0, 280.0);
+const MIN_LENS_SIZE: Size = Size::new(180.0, 100.0);
+const MAX_LENS_SIZE: Size = Size::new(960.0, 640.0);
 const VOLUME_HUD_DURATION_SECS: f32 = 1.8;
+const TOAST_DURATION_SECS: f32 = 2.4;
 const MAX_SHELF_ITEMS: usize = 50;
 const VISIBLE_SHELF_ROWS: usize = 5;
 
@@ -77,6 +83,19 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                         }
                     }
                 }
+                DragState::ArmedImageDrag {
+                    index,
+                    start_screen,
+                } => {
+                    let dx = (screen.x - start_screen.x).abs();
+                    let dy = (screen.y - start_screen.y).abs();
+                    if dx >= FILE_DRAG_THRESHOLD_PX || dy >= FILE_DRAG_THRESHOLD_PX {
+                        state.drag = DragState::Idle;
+                        if let Some(img) = state.clipboard_images.get(index) {
+                            effects.push(AppEffect::BeginFileDragOut(img.path.clone()));
+                        }
+                    }
+                }
                 DragState::Resizing {
                     start_screen,
                     start_size,
@@ -84,9 +103,13 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     let scale = state.active_monitor.scale_factor();
                     let dx = (screen.x - start_screen.x) as f32 / scale;
                     let dy = (screen.y - start_screen.y) as f32 / scale;
-                    let next = Size::new(start_size.width + dx, start_size.height + dy)
-                        .clamp(MIN_ISLAND_SIZE, MAX_ISLAND_SIZE);
-                    state.config.island_size = next;
+                    if state.mode == BotMode::RegionLens {
+                        state.config.lens_size = Size::new(start_size.width + dx, start_size.height + dy)
+                            .clamp(MIN_LENS_SIZE, MAX_LENS_SIZE);
+                    } else {
+                        state.config.island_size = Size::new(start_size.width + dx, start_size.height + dy)
+                            .clamp(MIN_ISLAND_SIZE, MAX_ISLAND_SIZE);
+                    }
                     let size_px = state.current_physical_size();
                     state.window_pos =
                         clamp_window_to_monitor(state.window_pos, size_px, &state.active_monitor);
@@ -132,6 +155,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
                 }
+                BotMode::RegionLens => {}
             }
         }
         AppInput::EmptyAreaClicked => match state.mode {
@@ -144,11 +168,11 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             BotMode::FileShelf => {
                 collapse_to_compact(state, &mut effects);
             }
-            BotMode::ExpandedIsland => {}
+            BotMode::ExpandedIsland | BotMode::RegionLens => {}
         },
         AppInput::MouseWheel(notches) => {
             if state.mode == BotMode::FileShelf {
-                let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                let max_scroll = state.active_tab_len().saturating_sub(VISIBLE_SHELF_ROWS);
                 if max_scroll > 0 {
                     if notches < 0.0 {
                         state.shelf_scroll_offset = (state.shelf_scroll_offset + 1).min(max_scroll);
@@ -185,6 +209,12 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
 
             if state.volume_hud_secs > 0.0 {
                 state.volume_hud_secs = (state.volume_hud_secs - dt).max(0.0);
+            }
+            if state.toast_secs > 0.0 {
+                state.toast_secs = (state.toast_secs - dt).max(0.0);
+                if state.toast_secs <= 0.0 {
+                    state.toast_text = None;
+                }
             }
 
             let target_peak = if state.audio.muted {
@@ -280,6 +310,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             let screen_changed = state.screen_morph.step(dt);
             let pill_changed = state.pill_morph.step(dt);
             let shelf_changed = state.shelf_morph.step(dt);
+            let lens_changed = state.lens_morph.step(dt);
             let shelf_h_changed = state.shelf_height_spring.step(dt);
             let drop_hover_changed = state.drop_hover_spring.step(dt);
             let stick_changed = state.ceiling_stick.step(dt);
@@ -291,6 +322,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             if screen_changed
                 || pill_changed
                 || shelf_changed
+                || lens_changed
                 || shelf_h_changed
                 || drop_hover_changed
                 || corner_changed
@@ -377,6 +409,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             if screen_changed
                 || pill_changed
                 || shelf_changed
+                || lens_changed
                 || shelf_h_changed
                 || drop_hover_changed
                 || stick_changed
@@ -494,7 +527,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 } else {
                     state.shelf_files.remove(pos);
                 }
-                let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                let max_scroll = state.active_tab_len().saturating_sub(VISIBLE_SHELF_ROWS);
                 state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
                 state.shelf_height_spring.target = state.target_shelf_height();
                 refresh_emotion(state);
@@ -503,12 +536,69 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 effects.push(AppEffect::RequestRedraw);
             }
         }
+        AppInput::ClipboardTextCaptured(raw_text) => {
+            if insert_clipboard_text(state, raw_text) {
+                if state.mode == BotMode::FileShelf && state.active_shelf_tab == ShelfTab::Text {
+                    state.shelf_scroll_offset = 0;
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                }
+                effects.push(AppEffect::SaveClipboardTexts(state.clipboard_texts.clone()));
+                effects.push(AppEffect::RequestRedraw);
+            }
+        }
+        AppInput::ClipboardImageCaptured(img) => {
+            insert_clipboard_image(state, img);
+            if state.mode == BotMode::FileShelf && state.active_shelf_tab == ShelfTab::Images {
+                state.shelf_scroll_offset = 0;
+                state.shelf_height_spring.target = state.target_shelf_height();
+            }
+            effects.push(AppEffect::SaveClipboardImages(state.clipboard_images.clone()));
+            effects.push(AppEffect::RequestRedraw);
+        }
+        AppInput::OcrCompleted(opt_text) => {
+            state.ocr_busy = false;
+            match opt_text {
+                Some(text) if !text.trim().is_empty() => {
+                    let clean = text.trim().to_string();
+                    insert_clipboard_text(state, clean.clone());
+                    state.active_shelf_tab = ShelfTab::Text;
+                    state.shelf_scroll_offset = 0;
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                    open_file_shelf(state, &mut effects);
+                    set_toast(state, "Đã quét & copy chữ!");
+                    effects.push(AppEffect::CopyTextToClipboard(clean));
+                    effects.push(AppEffect::SaveClipboardTexts(state.clipboard_texts.clone()));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+                _ => {
+                    set_toast(state, "Không thấy chữ trong vùng");
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
+        }
+        AppInput::RegionCaptureCompleted(opt_img) => {
+            if let Some(img) = opt_img {
+                let path = img.path.clone();
+                insert_clipboard_image(state, img);
+                state.active_shelf_tab = ShelfTab::Images;
+                state.shelf_scroll_offset = 0;
+                state.shelf_height_spring.target = state.target_shelf_height();
+                open_file_shelf(state, &mut effects);
+                set_toast(state, "Đã chụp & copy ảnh!");
+                effects.push(AppEffect::CopyImageToClipboard(path));
+                effects.push(AppEffect::SaveClipboardImages(state.clipboard_images.clone()));
+                effects.push(AppEffect::RequestRedraw);
+            } else {
+                set_toast(state, "Chụp màn hình thất bại");
+                effects.push(AppEffect::RequestRedraw);
+            }
+        }
         AppInput::Ui(action) => match action {
             UiAction::ToggleExpandedIsland => match state.mode {
                 BotMode::Droplet | BotMode::TopPill => {
                     expand_to_island(state, &mut effects);
                 }
-                BotMode::ExpandedIsland | BotMode::FileShelf => {
+                BotMode::ExpandedIsland | BotMode::FileShelf | BotMode::RegionLens => {
                     collapse_to_compact(state, &mut effects);
                 }
             },
@@ -517,6 +607,14 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             }
             UiAction::CollapseToCompact => {
                 collapse_to_compact(state, &mut effects);
+            }
+            UiAction::SelectShelfTab(tab) => {
+                if state.active_shelf_tab != tab {
+                    state.active_shelf_tab = tab;
+                    state.shelf_scroll_offset = 0;
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                    effects.push(AppEffect::RequestRedraw);
+                }
             }
             UiAction::ArmFileDrag { index, local } => {
                 if index < state.shelf_files.len() {
@@ -534,7 +632,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             UiAction::RemoveShelfFile(idx) => {
                 if idx < state.shelf_files.len() {
                     state.shelf_files.remove(idx);
-                    let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                    let max_scroll = state.active_tab_len().saturating_sub(VISIBLE_SHELF_ROWS);
                     state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
                     state.shelf_height_spring.target = state.target_shelf_height();
                     refresh_emotion(state);
@@ -543,13 +641,86 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     effects.push(AppEffect::RequestRedraw);
                 }
             }
+            UiAction::CopyTextItem(idx) => {
+                if let Some(item) = state.clipboard_texts.get(idx) {
+                    let text = item.text.clone();
+                    set_toast(state, "Đã copy chữ!");
+                    effects.push(AppEffect::CopyTextToClipboard(text));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
+            UiAction::RemoveTextItem(idx) => {
+                if idx < state.clipboard_texts.len() {
+                    state.clipboard_texts.remove(idx);
+                    let max_scroll = state.active_tab_len().saturating_sub(VISIBLE_SHELF_ROWS);
+                    state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                    effects.push(AppEffect::SaveClipboardTexts(state.clipboard_texts.clone()));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
+            UiAction::CopyImageItem(idx) => {
+                if let Some(img) = state.clipboard_images.get(idx) {
+                    let path = img.path.clone();
+                    set_toast(state, "Đã copy ảnh!");
+                    effects.push(AppEffect::CopyImageToClipboard(path));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
+            UiAction::ArmImageDrag { index, local } => {
+                if index < state.clipboard_images.len() {
+                    let scale = state.active_monitor.scale_factor();
+                    let start_screen = VirtualPoint::new(
+                        state.window_pos.x + (local.x * scale).round() as i32,
+                        state.window_pos.y + (local.y * scale).round() as i32,
+                    );
+                    state.drag = DragState::ArmedImageDrag {
+                        index,
+                        start_screen,
+                    };
+                }
+            }
+            UiAction::RemoveImageItem(idx) => {
+                if idx < state.clipboard_images.len() {
+                    state.clipboard_images.remove(idx);
+                    let max_scroll = state.active_tab_len().saturating_sub(VISIBLE_SHELF_ROWS);
+                    state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                    effects.push(AppEffect::SaveClipboardImages(state.clipboard_images.clone()));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
             UiAction::ClearShelf => {
-                state.shelf_files.clear();
                 state.shelf_scroll_offset = 0;
+                match state.active_shelf_tab {
+                    ShelfTab::Files => {
+                        state.shelf_files.clear();
+                        refresh_emotion(state);
+                        effects.push(AppEffect::SaveShelf(Vec::new()));
+                    }
+                    ShelfTab::Text => {
+                        state.clipboard_texts.clear();
+                        effects.push(AppEffect::SaveClipboardTexts(Vec::new()));
+                    }
+                    ShelfTab::Images => {
+                        state.clipboard_images.clear();
+                        effects.push(AppEffect::SaveClipboardImages(Vec::new()));
+                    }
+                }
                 state.shelf_height_spring.target = state.target_shelf_height();
-                refresh_emotion(state);
-                effects.push(AppEffect::SaveShelf(Vec::new()));
                 effects.push(AppEffect::RequestRedraw);
+            }
+            UiAction::StartOcrLens => {
+                start_region_lens(state, LensKind::Ocr, &mut effects);
+            }
+            UiAction::StartCaptureLens => {
+                start_region_lens(state, LensKind::Capture, &mut effects);
+            }
+            UiAction::ConfirmLens => {
+                confirm_region_lens(state, &mut effects);
+            }
+            UiAction::CancelLens => {
+                collapse_to_compact(state, &mut effects);
             }
             UiAction::TogglePlayPause => {
                 effects.push(AppEffect::ToggleMediaPlayPause);
@@ -583,7 +754,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 effects.push(AppEffect::RequestRedraw);
             }
             UiAction::StartResize(screen_pt_local) => {
-                if state.mode == BotMode::ExpandedIsland {
+                if matches!(state.mode, BotMode::ExpandedIsland | BotMode::RegionLens) {
                     let scale = state.active_monitor.scale_factor();
                     let screen = VirtualPoint::new(
                         state.window_pos.x + (screen_pt_local.x * scale).round() as i32,
@@ -591,7 +762,11 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     );
                     state.drag = DragState::Resizing {
                         start_screen: screen,
-                        start_size: state.config.island_size,
+                        start_size: if state.mode == BotMode::RegionLens {
+                            state.config.lens_size
+                        } else {
+                            state.config.island_size
+                        },
                     };
                 }
             }
@@ -608,10 +783,16 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 BotMode::Droplet | BotMode::TopPill => {
                     expand_to_island(state, &mut effects);
                 }
-                BotMode::ExpandedIsland | BotMode::FileShelf => {
+                BotMode::ExpandedIsland | BotMode::FileShelf | BotMode::RegionLens => {
                     collapse_to_compact(state, &mut effects);
                 }
             },
+            TrayAction::StartOcrLens => {
+                start_region_lens(state, LensKind::Ocr, &mut effects);
+            }
+            TrayAction::StartCaptureLens => {
+                start_region_lens(state, LensKind::Capture, &mut effects);
+            }
             TrayAction::ToggleGhostMode => {
                 state.config.ghost_mode = !state.config.ghost_mode;
                 effects.push(AppEffect::SetGhostMode(state.config.ghost_mode));
@@ -649,7 +830,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             }
             TrayAction::Quit => {
                 effects.push(AppEffect::SaveConfig(state.config.clone()));
-                effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
+                effects.push(AppEffect::SaveShelf(ready_shelf_items(state)));
+                effects.push(AppEffect::SaveClipboardTexts(state.clipboard_texts.clone()));
+                effects.push(AppEffect::SaveClipboardImages(state.clipboard_images.clone()));
                 effects.push(AppEffect::ExitApp);
             }
         },
@@ -690,7 +873,10 @@ fn apply_drag_move(state: &mut AppState, screen: VirtualPoint, effects: &mut Vec
     state.window_pos = clamp_window_to_monitor(candidate_pos, size_px, &state.active_monitor);
     state.anchor_center = window_center(state);
 
-    if !matches!(state.mode, BotMode::ExpandedIsland | BotMode::FileShelf) {
+    if !matches!(
+        state.mode,
+        BotMode::ExpandedIsland | BotMode::FileShelf | BotMode::RegionLens
+    ) {
         let new_zone =
             detect_placement_zone(state.window_pos, size_px, &state.active_monitor, state.placement);
         if new_zone != state.placement {
@@ -793,6 +979,7 @@ fn expand_to_island(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.mode = BotMode::ExpandedIsland;
     state.screen_morph.target = 1.0;
     state.shelf_morph.target = 0.0;
+    state.lens_morph.target = 0.0;
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
@@ -803,9 +990,52 @@ fn open_file_shelf(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.mode = BotMode::FileShelf;
     state.shelf_morph.target = 1.0;
     state.screen_morph.target = 0.0;
+    state.lens_morph.target = 0.0;
+    state.shelf_height_spring.target = state.target_shelf_height();
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
+}
+
+fn start_region_lens(state: &mut AppState, kind: LensKind, effects: &mut Vec<AppEffect>) {
+    state.pending_single_click_secs = None;
+    state.mode = BotMode::RegionLens;
+    state.lens_kind = kind;
+    state.lens_morph.target = 1.0;
+    state.screen_morph.target = 0.0;
+    state.shelf_morph.target = 0.0;
+    state.pill_morph.target = 0.0;
+    state.corner_stick.target = 0.0;
+    state.snap_pos = None;
+    state.water_physics.apply_morph_splash();
+    refresh_emotion(state);
+    effects.push(AppEffect::RequestRedraw);
+}
+
+fn confirm_region_lens(state: &mut AppState, effects: &mut Vec<AppEffect>) {
+    let scale = state.active_monitor.scale_factor();
+    let (w_px, h_px) = state.current_physical_size();
+    let pad_x = (8.0 * scale).round() as i32;
+    let top_inset = (38.0 * scale).round() as i32;
+    let bot_inset = (8.0 * scale).round() as i32;
+    let capture_rect = VirtualRect::new(
+        state.window_pos.x + pad_x,
+        state.window_pos.y + top_inset,
+        state.window_pos.x + (w_px - pad_x).max(pad_x + 4),
+        state.window_pos.y + (h_px - bot_inset).max(top_inset + 4),
+    );
+    let kind = state.lens_kind;
+    collapse_to_compact(state, effects);
+    match kind {
+        LensKind::Ocr => {
+            state.ocr_busy = true;
+            set_toast(state, "Đang quét chữ...");
+            effects.push(AppEffect::RunRegionOcr(capture_rect));
+        }
+        LensKind::Capture => {
+            effects.push(AppEffect::RunRegionCapture(capture_rect));
+        }
+    }
 }
 
 fn collapse_to_compact(state: &mut AppState, effects: &mut Vec<AppEffect>) {
@@ -818,9 +1048,47 @@ fn collapse_to_compact(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     };
     state.screen_morph.target = 0.0;
     state.shelf_morph.target = 0.0;
+    state.lens_morph.target = 0.0;
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
+}
+
+fn insert_clipboard_text(state: &mut AppState, raw_text: String) -> bool {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    state.clipboard_texts.retain(|t| t.text != raw_text);
+    let id = state.next_clip_id;
+    state.next_clip_id += 1;
+    state
+        .clipboard_texts
+        .insert(0, ClipboardTextItem::new(id, raw_text));
+    if state.clipboard_texts.len() > MAX_SHELF_ITEMS {
+        state.clipboard_texts.truncate(MAX_SHELF_ITEMS);
+    }
+    true
+}
+
+fn insert_clipboard_image(state: &mut AppState, mut img: ClipboardImageItem) {
+    let key = img.path.to_ascii_lowercase();
+    state
+        .clipboard_images
+        .retain(|existing| existing.path.to_ascii_lowercase() != key);
+    if img.id == 0 {
+        img.id = state.next_clip_id;
+        state.next_clip_id += 1;
+    }
+    state.clipboard_images.insert(0, img);
+    if state.clipboard_images.len() > MAX_SHELF_ITEMS {
+        state.clipboard_images.truncate(MAX_SHELF_ITEMS);
+    }
+}
+
+fn set_toast(state: &mut AppState, msg: &str) {
+    state.toast_text = Some(msg.to_string());
+    state.toast_secs = TOAST_DURATION_SECS;
 }
 
 fn refresh_emotion(state: &mut AppState) {
@@ -828,7 +1096,7 @@ fn refresh_emotion(state: &mut AppState) {
         DropletEmotion::DropHover
     } else {
         match state.mode {
-            BotMode::ExpandedIsland => DropletEmotion::PlayingMedia,
+            BotMode::ExpandedIsland | BotMode::RegionLens => DropletEmotion::PlayingMedia,
             BotMode::FileShelf => DropletEmotion::HoldingFiles,
             BotMode::Droplet | BotMode::TopPill => {
                 if matches!(state.drag, DragState::Dragging { .. }) {
@@ -1448,5 +1716,59 @@ mod tests {
         );
         assert!(!state.has_active_downloads());
         assert_eq!(state.shelf_files.len(), 1);
+    }
+
+    #[test]
+    fn region_lens_ocr_and_clipboard_hub_work_end_to_end() {
+        let mut state = multi_monitor_state();
+
+        reduce(&mut state, AppInput::Ui(UiAction::StartOcrLens));
+        assert_eq!(state.mode, BotMode::RegionLens);
+        assert_eq!(state.lens_kind, LensKind::Ocr);
+        for _ in 0..80 {
+            reduce(
+                &mut state,
+                AppInput::Tick {
+                    dt_secs: 0.016,
+                    cursor_screen: None,
+                },
+            );
+        }
+        assert!(state.lens_morph.current > 0.9);
+
+        let ocr_eff = reduce(&mut state, AppInput::Ui(UiAction::ConfirmLens));
+        assert!(state.ocr_busy);
+        assert!(ocr_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::RunRegionOcr(_))));
+
+        let done_eff = reduce(
+            &mut state,
+            AppInput::OcrCompleted(Some("Hello OCR World".into())),
+        );
+        assert!(!state.ocr_busy);
+        assert_eq!(state.mode, BotMode::FileShelf);
+        assert_eq!(state.active_shelf_tab, ShelfTab::Text);
+        assert_eq!(state.clipboard_texts.len(), 1);
+        assert!(done_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::CopyTextToClipboard(t) if t == "Hello OCR World")));
+
+        // External clipboard updates deduplicate cleanly
+        reduce(
+            &mut state,
+            AppInput::ClipboardTextCaptured("Copied snippet".into()),
+        );
+        reduce(
+            &mut state,
+            AppInput::ClipboardTextCaptured("Hello OCR World".into()),
+        );
+        assert_eq!(state.clipboard_texts.len(), 2);
+        assert_eq!(state.clipboard_texts[0].text, "Hello OCR World");
+
+        let copy_eff = reduce(&mut state, AppInput::Ui(UiAction::CopyTextItem(1)));
+        assert!(copy_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::CopyTextToClipboard(t) if t == "Copied snippet")));
     }
 }

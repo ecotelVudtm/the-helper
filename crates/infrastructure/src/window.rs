@@ -4,7 +4,8 @@ use std::time::Instant;
 
 use helper_application::actions::{AppEffect, AppInput, TrayAction};
 use helper_application::ports::{
-    AudioControlPort, ConfigStorePort, DisplayPort, FileShelfStorePort, MediaSessionPort,
+    AudioControlPort, ClipboardStorePort, ConfigStorePort, DisplayPort, FileShelfStorePort,
+    MediaSessionPort,
 };
 use helper_application::reducer::reduce;
 use helper_application::state::AppState;
@@ -37,11 +38,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::audio::{WasapiAudioAdapter, WM_APP_AUDIO_UPDATE, WM_APP_SYSTEM_STATUS};
+use crate::clipboard::{ClipboardMonitor, ExternalClipboardData, WM_CLIPBOARDUPDATE_MSG};
 use crate::config_store::JsonConfigStore;
 use crate::display::{monitor_from_point, Win32DisplayAdapter};
 use crate::drag_drop::{
     self, DropTargetRegistration, WM_APP_DOWNLOAD_DONE, WM_APP_DROP_HOVER, WM_APP_FILES_DROPPED,
 };
+use crate::lens::{LensWorker, WM_APP_CAPTURE_DONE, WM_APP_OCR_DONE};
 use crate::media::{SmtcMediaAdapter, ThumbnailBitmap, WM_APP_MEDIA_UPDATE};
 use crate::renderer::GpuRenderer;
 use crate::tray::{self, SystemTray, WM_APP_TRAY};
@@ -57,6 +60,8 @@ struct HostRuntime {
     media: SmtcMediaAdapter,
     audio: WasapiAudioAdapter,
     drop_target: DropTargetRegistration,
+    clipboard: ClipboardMonitor,
+    lens_worker: LensWorker,
     _tray: SystemTray,
     needs_redraw: bool,
     tracking_leave: bool,
@@ -87,9 +92,17 @@ pub fn run_app() -> Result<(), String> {
     let config_store = JsonConfigStore::new();
     let config = config_store.load();
     let initial_shelf = config_store.load_shelf();
+    let initial_texts = config_store.load_texts();
+    let initial_images = config_store.load_images();
     let display = Win32DisplayAdapter;
     let monitors = display.monitors();
-    let state = AppState::with_shelf(config, monitors, initial_shelf);
+    let state = AppState::with_stores(
+        config,
+        monitors,
+        initial_shelf,
+        initial_texts,
+        initial_images,
+    );
     let size_px = state.current_physical_size();
 
     let hwnd = create_overlay_window(state.window_pos, size_px, true)?;
@@ -105,6 +118,8 @@ pub fn run_app() -> Result<(), String> {
     let media = SmtcMediaAdapter::start(hwnd);
     let audio = WasapiAudioAdapter::start(hwnd);
     let drop_target = DropTargetRegistration::register(hwnd);
+    let clipboard = ClipboardMonitor::register(hwnd);
+    let lens_worker = LensWorker::new(hwnd);
     let tray = SystemTray::create(hwnd);
 
     let runtime = Box::new(HostRuntime {
@@ -116,6 +131,8 @@ pub fn run_app() -> Result<(), String> {
         media,
         audio,
         drop_target,
+        clipboard,
+        lens_worker,
         _tray: tray,
         needs_redraw: true,
         tracking_leave: false,
@@ -289,6 +306,22 @@ pub fn run_self_test() -> Result<(), String> {
             state.active_monitor.dpi,
         )
         .map_err(|e| format!("Self-test FileShelf resize failed: {e}"))?;
+    paint_frame_with(&mut renderer, &state, None)?;
+
+    // 5. Render transparent Google Lens-style RegionLens view
+    state.shelf_morph.current = 0.0;
+    state.shelf_morph.target = 0.0;
+    state.mode = BotMode::RegionLens;
+    state.lens_morph.current = 1.0;
+    state.lens_morph.target = 1.0;
+    let lens_px = state.current_physical_size();
+    renderer
+        .resize(
+            lens_px.0 as u32,
+            lens_px.1 as u32,
+            state.active_monitor.dpi,
+        )
+        .map_err(|e| format!("Self-test RegionLens resize failed: {e}"))?;
     paint_frame_with(&mut renderer, &state, None)?;
 
     drop(_drop_reg);
@@ -537,8 +570,36 @@ fn apply_effects(rt: &mut HostRuntime, effects: Vec<AppEffect>) {
             AppEffect::SaveShelf(items) => {
                 let _ = rt.config_store.save_shelf(&items);
             }
+            AppEffect::SaveClipboardTexts(items) => {
+                let _ = rt.config_store.save_texts(&items);
+            }
+            AppEffect::SaveClipboardImages(items) => {
+                let _ = rt.config_store.save_images(&items);
+            }
+            AppEffect::CopyTextToClipboard(text) => {
+                let _ = rt.clipboard.copy_text(&text);
+            }
+            AppEffect::CopyImageToClipboard(path) => {
+                let _ = rt.clipboard.copy_image_file(&path);
+            }
             AppEffect::BeginFileDragOut(path) => {
                 rt.pending_drag_out = Some(path);
+            }
+            AppEffect::RunRegionOcr(rect) => {
+                if rt.state.visible && !rt.state.config.ghost_mode {
+                    unsafe {
+                        let _ = ShowWindow(rt.hwnd, SW_HIDE);
+                    }
+                }
+                rt.lens_worker.spawn_ocr(rect);
+            }
+            AppEffect::RunRegionCapture(rect) => {
+                if rt.state.visible && !rt.state.config.ghost_mode {
+                    unsafe {
+                        let _ = ShowWindow(rt.hwnd, SW_HIDE);
+                    }
+                }
+                rt.lens_worker.spawn_capture(rect);
             }
             AppEffect::RequestRedraw => {
                 rt.needs_redraw = true;
@@ -805,6 +866,47 @@ unsafe extern "system" fn wnd_proc(
                             item: done.item,
                         },
                     );
+                    apply_effects(rt, eff);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_CLIPBOARDUPDATE_MSG => {
+            with_ctx(|rt| {
+                if let Some(ext) = rt.clipboard.read_external_update() {
+                    let input = match ext {
+                        ExternalClipboardData::Text(t) => AppInput::ClipboardTextCaptured(t),
+                        ExternalClipboardData::Image(i) => AppInput::ClipboardImageCaptured(i),
+                    };
+                    let eff = reduce(&mut rt.state, input);
+                    apply_effects(rt, eff);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_APP_OCR_DONE => {
+            with_ctx(|rt| {
+                if rt.state.visible && !rt.state.config.ghost_mode {
+                    unsafe {
+                        let _ = ShowWindow(rt.hwnd, SW_SHOWNOACTIVATE);
+                    }
+                }
+                for opt_text in rt.lens_worker.take_ocr_results() {
+                    let eff = reduce(&mut rt.state, AppInput::OcrCompleted(opt_text));
+                    apply_effects(rt, eff);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_APP_CAPTURE_DONE => {
+            with_ctx(|rt| {
+                if rt.state.visible && !rt.state.config.ghost_mode {
+                    unsafe {
+                        let _ = ShowWindow(rt.hwnd, SW_SHOWNOACTIVATE);
+                    }
+                }
+                for opt_img in rt.lens_worker.take_capture_results() {
+                    let eff = reduce(&mut rt.state, AppInput::RegionCaptureCompleted(opt_img));
                     apply_effects(rt, eff);
                 }
             });

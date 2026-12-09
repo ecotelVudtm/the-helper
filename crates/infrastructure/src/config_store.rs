@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use helper_application::ports::{ConfigStorePort, FileShelfStorePort};
-use helper_domain::bot::ShelfFileItem;
+use helper_application::ports::{ClipboardStorePort, ConfigStorePort, FileShelfStorePort};
+use helper_domain::bot::{ClipboardImageItem, ClipboardTextItem, ShelfFileItem};
 use helper_domain::config::{AppConfig, GlassPreset};
 use helper_domain::geometry::{Size, VirtualPoint};
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,7 @@ impl From<ConfigDto> for AppConfig {
                 dto.island_height.clamp(150.0, 280.0),
             ),
             pill_size: defaults.pill_size,
+            lens_size: defaults.lens_size,
             droplet_size: dto.droplet_size.clamp(108.0, 140.0),
             corner_size: defaults.corner_size,
             glass_preset,
@@ -91,11 +92,37 @@ struct ShelfItemDto {
     path: String,
 }
 
-/// Persists `AppConfig` and held `FileShelf` items as JSON in `%LOCALAPPDATA%\the-helper\` (MSIX & portable safe).
+#[derive(Debug, Serialize, Deserialize)]
+struct ClipboardTextsDto {
+    items: Vec<ClipboardTextDto>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ClipboardTextDto {
+    id: u64,
+    text: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ClipboardImagesDto {
+    items: Vec<ClipboardImageDto>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ClipboardImageDto {
+    id: u64,
+    path: String,
+    width: u32,
+    height: u32,
+}
+
+/// Persists `AppConfig`, held `FileShelf` items, and Clipboard Hub history in `%LOCALAPPDATA%\the-helper\`.
 pub struct JsonConfigStore {
     dir: PathBuf,
     path: PathBuf,
     shelf_path: PathBuf,
+    clip_texts_path: PathBuf,
+    clip_images_path: PathBuf,
 }
 
 impl JsonConfigStore {
@@ -108,6 +135,8 @@ impl JsonConfigStore {
         Self {
             path: dir.join("config.json"),
             shelf_path: dir.join("shelf.json"),
+            clip_texts_path: dir.join("clipboard_text.json"),
+            clip_images_path: dir.join("clipboard_images.json"),
             dir,
         }
     }
@@ -163,6 +192,88 @@ impl FileShelfStorePort for JsonConfigStore {
         };
         let json = serde_json::to_string_pretty(&dto).map_err(|e| format!("serialize shelf: {e}"))?;
         fs::write(&self.shelf_path, json).map_err(|e| format!("write shelf: {e}"))
+    }
+}
+
+impl ClipboardStorePort for JsonConfigStore {
+    fn load_texts(&self) -> Vec<ClipboardTextItem> {
+        let Ok(raw) = fs::read_to_string(&self.clip_texts_path) else {
+            return Vec::new();
+        };
+        let Ok(dto) = serde_json::from_str::<ClipboardTextsDto>(&raw) else {
+            return Vec::new();
+        };
+        dto.items
+            .into_iter()
+            .filter(|t| !t.text.trim().is_empty())
+            .map(|t| ClipboardTextItem::new(t.id, t.text))
+            .collect()
+    }
+
+    fn save_texts(&self, items: &[ClipboardTextItem]) -> Result<(), String> {
+        fs::create_dir_all(&self.dir).map_err(|e| format!("create clip dir: {e}"))?;
+        let dto = ClipboardTextsDto {
+            items: items
+                .iter()
+                .map(|i| ClipboardTextDto {
+                    id: i.id,
+                    text: i.text.clone(),
+                })
+                .collect(),
+        };
+        let json = serde_json::to_string_pretty(&dto).map_err(|e| format!("serialize texts: {e}"))?;
+        fs::write(&self.clip_texts_path, json).map_err(|e| format!("write texts: {e}"))
+    }
+
+    fn load_images(&self) -> Vec<ClipboardImageItem> {
+        let Ok(raw) = fs::read_to_string(&self.clip_images_path) else {
+            return Vec::new();
+        };
+        let Ok(dto) = serde_json::from_str::<ClipboardImagesDto>(&raw) else {
+            return Vec::new();
+        };
+        dto.items
+            .into_iter()
+            .filter_map(|i| {
+                let p = Path::new(&i.path);
+                let meta = fs::metadata(p).ok()?;
+                if !meta.is_file() || meta.len() == 0 {
+                    return None;
+                }
+                let file_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| i.path.clone());
+                Some(ClipboardImageItem {
+                    id: i.id,
+                    path: i.path,
+                    file_name,
+                    width: i.width,
+                    height: i.height,
+                    size_bytes: meta.len(),
+                })
+            })
+            .collect()
+    }
+
+    fn save_images(&self, items: &[ClipboardImageItem]) -> Result<(), String> {
+        fs::create_dir_all(&self.dir).map_err(|e| format!("create clip dir: {e}"))?;
+        let dto = ClipboardImagesDto {
+            items: items
+                .iter()
+                .map(|i| ClipboardImageDto {
+                    id: i.id,
+                    path: i.path.clone(),
+                    width: i.width,
+                    height: i.height,
+                })
+                .collect(),
+        };
+        let json =
+            serde_json::to_string_pretty(&dto).map_err(|e| format!("serialize images: {e}"))?;
+        fs::write(&self.clip_images_path, json).map_err(|e| format!("write images: {e}"))
     }
 }
 

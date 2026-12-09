@@ -1,4 +1,7 @@
-use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, ShelfFileItem, WindowHandle};
+use helper_domain::bot::{
+    AudioStatus, ClipboardImageItem, ClipboardTextItem, MediaPlaybackInfo, ShelfFileItem,
+    WindowHandle,
+};
 use helper_domain::config::AppConfig;
 use helper_domain::geometry::{MonitorInfo, VirtualPoint};
 
@@ -12,6 +15,14 @@ pub trait ConfigStorePort {
 pub trait FileShelfStorePort {
     fn load_shelf(&self) -> Vec<ShelfFileItem>;
     fn save_shelf(&self, items: &[ShelfFileItem]) -> Result<(), String>;
+}
+
+/// Port for persisting captured Clipboard Hub text and image history.
+pub trait ClipboardStorePort {
+    fn load_texts(&self) -> Vec<ClipboardTextItem>;
+    fn save_texts(&self, items: &[ClipboardTextItem]) -> Result<(), String>;
+    fn load_images(&self) -> Vec<ClipboardImageItem>;
+    fn save_images(&self, items: &[ClipboardImageItem]) -> Result<(), String>;
 }
 
 /// Port for querying connected displays.

@@ -1250,6 +1250,153 @@ impl<'a> RenderCanvas for D2dCanvas<'a> {
                         }
                     }
                 }
+                IconId::Check => {
+                    let p0 = D2D_POINT_2F {
+                        x: rect.x + rect.width * 0.22,
+                        y: rect.y + rect.height * 0.52,
+                    };
+                    let p1 = D2D_POINT_2F {
+                        x: rect.x + rect.width * 0.43,
+                        y: rect.y + rect.height * 0.74,
+                    };
+                    let p2 = D2D_POINT_2F {
+                        x: rect.x + rect.width * 0.78,
+                        y: rect.y + rect.height * 0.28,
+                    };
+                    self.d2d_ctx.DrawLine(p0, p1, &brush, 2.0, ss_ref);
+                    self.d2d_ctx.DrawLine(p1, p2, &brush, 2.0, ss_ref);
+                }
+                IconId::OcrScan => {
+                    let x0 = rect.x + rect.width * 0.18;
+                    let x1 = rect.x + rect.width * 0.82;
+                    let y0 = rect.y + rect.height * 0.18;
+                    let y1 = rect.y + rect.height * 0.82;
+                    let c = rect.width * 0.18;
+                    // 4 scan corners
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y0 }, D2D_POINT_2F { x: x0 + c, y: y0 }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y0 }, D2D_POINT_2F { x: x0, y: y0 + c }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x1, y: y0 }, D2D_POINT_2F { x: x1 - c, y: y0 }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x1, y: y0 }, D2D_POINT_2F { x: x1, y: y0 + c }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y1 }, D2D_POINT_2F { x: x0 + c, y: y1 }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y1 }, D2D_POINT_2F { x: x0, y: y1 - c }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x1, y: y1 }, D2D_POINT_2F { x: x1 - c, y: y1 }, &brush, 1.6, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x1, y: y1 }, D2D_POINT_2F { x: x1, y: y1 - c }, &brush, 1.6, ss_ref);
+                    // Stylized 'T' inside scan box
+                    let xm = rect.x + rect.width * 0.50;
+                    let yt = rect.y + rect.height * 0.36;
+                    let yb = rect.y + rect.height * 0.68;
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.34, y: yt },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.66, y: yt },
+                        &brush,
+                        1.7,
+                        ss_ref,
+                    );
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: xm, y: yt }, D2D_POINT_2F { x: xm, y: yb }, &brush, 1.7, ss_ref);
+                }
+                IconId::Camera => {
+                    let x0 = rect.x + rect.width * 0.14;
+                    let x1 = rect.x + rect.width * 0.86;
+                    let y0 = rect.y + rect.height * 0.30;
+                    let y1 = rect.y + rect.height * 0.80;
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: x0,
+                                top: y0,
+                                right: x1,
+                                bottom: y1,
+                            },
+                            radiusX: 2.5,
+                            radiusY: 2.5,
+                        },
+                        &brush,
+                        1.6,
+                        None,
+                    );
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.36, y: rect.y + rect.height * 0.21 },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.64, y: rect.y + rect.height * 0.21 },
+                        &brush,
+                        1.8,
+                        ss_ref,
+                    );
+                    self.d2d_ctx.DrawEllipse(
+                        &D2D1_ELLIPSE {
+                            point: D2D_POINT_2F {
+                                x: rect.x + rect.width * 0.50,
+                                y: rect.y + rect.height * 0.55,
+                            },
+                            radiusX: rect.width * 0.15,
+                            radiusY: rect.height * 0.15,
+                        },
+                        &brush,
+                        1.5,
+                        None,
+                    );
+                }
+                IconId::CopyText => {
+                    let x0 = rect.x + rect.width * 0.20;
+                    let x1 = rect.x + rect.width * 0.80;
+                    let y1 = rect.y + rect.height * 0.28;
+                    let y2 = rect.y + rect.height * 0.50;
+                    let y3 = rect.y + rect.height * 0.72;
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y1 }, D2D_POINT_2F { x: x1, y: y1 }, &brush, 1.7, ss_ref);
+                    self.d2d_ctx.DrawLine(D2D_POINT_2F { x: x0, y: y2 }, D2D_POINT_2F { x: x1, y: y2 }, &brush, 1.7, ss_ref);
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: x0, y: y3 },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.58, y: y3 },
+                        &brush,
+                        1.7,
+                        ss_ref,
+                    );
+                }
+                IconId::Image => {
+                    let x0 = rect.x + rect.width * 0.16;
+                    let x1 = rect.x + rect.width * 0.84;
+                    let y0 = rect.y + rect.height * 0.20;
+                    let y1 = rect.y + rect.height * 0.80;
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: x0,
+                                top: y0,
+                                right: x1,
+                                bottom: y1,
+                            },
+                            radiusX: 2.2,
+                            radiusY: 2.2,
+                        },
+                        &brush,
+                        1.5,
+                        None,
+                    );
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE {
+                            point: D2D_POINT_2F {
+                                x: rect.x + rect.width * 0.34,
+                                y: rect.y + rect.height * 0.38,
+                            },
+                            radiusX: rect.width * 0.07,
+                            radiusY: rect.height * 0.07,
+                        },
+                        &brush,
+                    );
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: x0 + 2.0, y: y1 - 2.0 },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.46, y: rect.y + rect.height * 0.50 },
+                        &brush,
+                        1.4,
+                        ss_ref,
+                    );
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.46, y: rect.y + rect.height * 0.50 },
+                        D2D_POINT_2F { x: x1 - 2.0, y: y1 - 2.0 },
+                        &brush,
+                        1.4,
+                        ss_ref,
+                    );
+                }
             }
         }
     }

@@ -675,7 +675,7 @@ fn extract_image_payload(obj: &IDataObject) -> Option<(String, Vec<u8>)> {
     None
 }
 
-fn wrap_dib_as_bmp(dib: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn wrap_dib_as_bmp(dib: &[u8]) -> Option<Vec<u8>> {
     if dib.len() < 40 {
         return None;
     }

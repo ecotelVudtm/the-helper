@@ -1,6 +1,6 @@
 use helper_domain::bot::{
-    AudioStatus, BotMode, DropletEmotion, MediaPlaybackInfo, PlacementZone, ShelfFileItem,
-    SystemStatus, ThemeTint,
+    AudioStatus, BotMode, ClipboardImageItem, ClipboardTextItem, DropletEmotion, LensKind,
+    MediaPlaybackInfo, PlacementZone, ShelfFileItem, ShelfTab, SystemStatus, ThemeTint,
 };
 use helper_domain::config::AppConfig;
 use helper_domain::geometry::{MonitorInfo, Point, Size, VirtualPoint};
@@ -27,6 +27,10 @@ pub enum DragState {
         index: usize,
         start_screen: VirtualPoint,
     },
+    ArmedImageDrag {
+        index: usize,
+        start_screen: VirtualPoint,
+    },
     Resizing {
         start_screen: VirtualPoint,
         start_size: Size,
@@ -46,6 +50,9 @@ pub struct AppState {
     pub pill_morph: Spring1D,
     /// `0.0` = closed, `1.0` = single-click `FileShelf`.
     pub shelf_morph: Spring1D,
+    /// `0.0` = closed, `1.0` = transparent Google Lens-style `RegionLens`.
+    pub lens_morph: Spring1D,
+    pub lens_kind: LensKind,
     /// Smoothly animates `FileShelf` height on add/remove/clear.
     pub shelf_height_spring: Spring1D,
     /// Smoothly swells the orb when dragging files over it.
@@ -79,21 +86,38 @@ pub struct AppState {
     pub system: SystemStatus,
     pub current_tint: ThemeTint,
     pub pending_single_click_secs: Option<f32>,
+    pub active_shelf_tab: ShelfTab,
     pub shelf_files: Vec<ShelfFileItem>,
+    pub clipboard_texts: Vec<ClipboardTextItem>,
+    pub clipboard_images: Vec<ClipboardImageItem>,
+    pub next_clip_id: u64,
     pub shelf_scroll_offset: usize,
     pub is_drop_hover: bool,
+    pub ocr_busy: bool,
+    pub toast_text: Option<String>,
+    pub toast_secs: f32,
     pub time_secs: f32,
 }
 
 impl AppState {
     pub fn new(config: AppConfig, monitors: Vec<MonitorInfo>) -> Self {
-        Self::with_shelf(config, monitors, Vec::new())
+        Self::with_stores(config, monitors, Vec::new(), Vec::new(), Vec::new())
     }
 
     pub fn with_shelf(
         config: AppConfig,
         monitors: Vec<MonitorInfo>,
         shelf_files: Vec<ShelfFileItem>,
+    ) -> Self {
+        Self::with_stores(config, monitors, shelf_files, Vec::new(), Vec::new())
+    }
+
+    pub fn with_stores(
+        config: AppConfig,
+        monitors: Vec<MonitorInfo>,
+        shelf_files: Vec<ShelfFileItem>,
+        clipboard_texts: Vec<ClipboardTextItem>,
+        clipboard_images: Vec<ClipboardImageItem>,
     ) -> Self {
         let initial_monitors = if monitors.is_empty() {
             vec![MonitorInfo::default()]
@@ -150,6 +174,9 @@ impl AppState {
         );
 
         let initial_shelf_h = Self::target_shelf_height_for(shelf_files.len());
+        let max_text_id = clipboard_texts.iter().map(|t| t.id).max().unwrap_or(0);
+        let max_img_id = clipboard_images.iter().map(|i| i.id).max().unwrap_or(0);
+        let next_clip_id = max_text_id.max(max_img_id) + 1;
         let stick_initial = if placement == PlacementZone::TopDock {
             1.0
         } else {
@@ -164,6 +191,8 @@ impl AppState {
             screen_morph: Spring1D::new(0.0, 11.0),
             pill_morph: Spring1D::new(pill_initial, 13.0),
             shelf_morph: Spring1D::new(0.0, 12.0),
+            lens_morph: Spring1D::new(0.0, 12.0),
+            lens_kind: LensKind::Ocr,
             shelf_height_spring: Spring1D::new(initial_shelf_h, 11.0),
             drop_hover_spring: Spring1D::new(0.0, 13.0),
             ceiling_stick: Spring1D::new(stick_initial, 11.0),
@@ -190,9 +219,16 @@ impl AppState {
             system: SystemStatus::default(),
             current_tint: ThemeTint::default(),
             pending_single_click_secs: None,
+            active_shelf_tab: ShelfTab::Files,
             shelf_files,
+            clipboard_texts,
+            clipboard_images,
+            next_clip_id,
             shelf_scroll_offset: 0,
             is_drop_hover: false,
+            ocr_busy: false,
+            toast_text: None,
+            toast_secs: 0.0,
             time_secs: 0.0,
         };
         if !s.shelf_files.is_empty() {
@@ -203,19 +239,27 @@ impl AppState {
 
     pub fn target_shelf_height_for(count: usize) -> f32 {
         if count == 0 {
-            126.0
+            152.0
         } else {
             let visible_rows = count.min(5) as f32;
-            (58.0 + visible_rows * 38.0 + 18.0).clamp(116.0, 270.0)
+            (86.0 + visible_rows * 38.0 + 18.0).clamp(148.0, 298.0)
+        }
+    }
+
+    pub fn active_tab_len(&self) -> usize {
+        match self.active_shelf_tab {
+            ShelfTab::Files => self.shelf_files.len(),
+            ShelfTab::Text => self.clipboard_texts.len(),
+            ShelfTab::Images => self.clipboard_images.len(),
         }
     }
 
     pub fn target_shelf_height(&self) -> f32 {
-        Self::target_shelf_height_for(self.shelf_files.len())
+        Self::target_shelf_height_for(self.active_tab_len())
     }
 
     pub fn shelf_size(&self) -> Size {
-        Size::new(320.0, self.shelf_height_spring.current)
+        Size::new(348.0, self.shelf_height_spring.current)
     }
 
     pub fn current_logical_size(&self) -> Size {
@@ -233,7 +277,8 @@ impl AppState {
             self.config.island_size,
             self.screen_morph.current.clamp(0.0, 1.0),
         );
-        with_island.lerp(self.shelf_size(), self.shelf_morph.current.clamp(0.0, 1.0))
+        let with_shelf = with_island.lerp(self.shelf_size(), self.shelf_morph.current.clamp(0.0, 1.0));
+        with_shelf.lerp(self.config.lens_size, self.lens_morph.current.clamp(0.0, 1.0))
     }
 
     pub fn current_physical_size(&self) -> (i32, i32) {
@@ -257,6 +302,7 @@ impl AppState {
         !self.screen_morph.is_settled()
             || !self.pill_morph.is_settled()
             || !self.shelf_morph.is_settled()
+            || !self.lens_morph.is_settled()
             || !self.shelf_height_spring.is_settled()
             || !self.drop_hover_spring.is_settled()
             || !self.ceiling_stick.is_settled()
@@ -265,11 +311,13 @@ impl AppState {
             || !self.hover_controls_spring.is_settled()
             || self.water_physics.is_high_activity()
             || self.volume_hud_secs > 0.01
+            || self.toast_secs > 0.01
             || self.media.is_playing
             || self.audio_peak_smooth > 0.02
             || self.pending_single_click_secs.is_some()
             || self.is_drop_hover
             || self.has_active_downloads()
+            || self.ocr_busy
             || self.current_tint.distance_sq(target_tint) > 0.00002
     }
 

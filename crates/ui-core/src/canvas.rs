@@ -17,6 +17,11 @@ pub enum IconId {
     Folder,
     Close,
     Trash,
+    Check,
+    OcrScan,
+    Camera,
+    CopyText,
+    Image,
 }
 
 /// Media content rendered directly inside the undulating liquid water membrane.
