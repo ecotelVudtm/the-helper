@@ -1,6 +1,6 @@
 use helper_application::actions::UiAction;
 use helper_domain::bot::{format_file_size, ShelfFileItem};
-use helper_domain::geometry::{Rect, Size};
+use helper_domain::geometry::{Point, Rect, Size};
 use helper_ui_core::base::{Icon, Stack, Text};
 use helper_ui_core::canvas::IconId;
 use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEvent};
@@ -77,13 +77,31 @@ impl Component for ShelfFileRow {
 
         let rects = self.row_rects(bounds);
         if rects.len() == 4 {
-            let icon_id = if self.item.is_dir {
-                IconId::Folder
+            if self.item.is_downloading {
+                let center = rects[0].center();
+                let orbit_r = 5.5;
+                for k in 0..3 {
+                    let angle =
+                        ctx.time_secs * 5.4 + (k as f32) * std::f32::consts::TAU / 3.0;
+                    let dot = Point::new(
+                        center.x + angle.cos() * orbit_r,
+                        center.y + angle.sin() * orbit_r,
+                    );
+                    canvas.fill_circle(
+                        dot,
+                        1.8,
+                        self.accent.with_alpha((0.95 - k as f32 * 0.24) * self.opacity),
+                    );
+                }
             } else {
-                IconId::File
-            };
-            Icon::new(icon_id, self.accent.with_alpha(self.opacity), 16.0)
-                .paint(rects[0], canvas, ctx);
+                let icon_id = if self.item.is_dir {
+                    IconId::Folder
+                } else {
+                    IconId::File
+                };
+                Icon::new(icon_id, self.accent.with_alpha(self.opacity), 16.0)
+                    .paint(rects[0], canvas, ctx);
+            }
 
             let name_style = TextStyle {
                 size: 11.5,
@@ -101,8 +119,13 @@ impl Component for ShelfFileRow {
             Text::new(display_name, name_style).paint(rects[1], canvas, ctx);
             canvas.pop_clip_rect();
 
+            let right_label = if self.item.is_downloading {
+                "Đang tải...".to_string()
+            } else {
+                format_file_size(self.item.size_bytes, self.item.is_dir)
+            };
             Text::new(
-                format_file_size(self.item.size_bytes, self.item.is_dir),
+                right_label,
                 TextStyle {
                     size: 10.0,
                     weight: 500,
@@ -131,10 +154,12 @@ impl Component for ShelfFileRow {
         }
         match *event {
             UiEvent::PointerDown(pt) if bounds.contains(pt) => {
-                ctx.emit(UiAction::ArmFileDrag {
-                    index: self.index,
-                    local: pt,
-                });
+                if !self.item.is_downloading {
+                    ctx.emit(UiAction::ArmFileDrag {
+                        index: self.index,
+                        local: pt,
+                    });
+                }
                 true
             }
             UiEvent::PointerUp(pt) if bounds.contains(pt) => true,

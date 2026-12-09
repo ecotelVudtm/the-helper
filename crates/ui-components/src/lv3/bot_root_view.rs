@@ -38,6 +38,7 @@ impl BotRootView {
             material,
             state.emotion,
             state.shelf_files.len(),
+            state.has_active_downloads(),
             state.is_drop_hover,
             Color::from_tint_accent(state.current_tint),
         );
@@ -201,7 +202,7 @@ mod tests {
         ));
         assert!(dbl_ctx.actions.contains(&UiAction::CollapseToCompact));
 
-        // 4. FileShelf shows dropped files (and long names truncate with "..."), Droplet shows top-right CountBubble
+        // 4. FileShelf shows dropped files (and long names truncate with "..."), Droplet & ExpandedIsland show CountBubble
         reduce(
             &mut state,
             AppInput::FilesDropped(vec![ShelfFileItem {
@@ -209,8 +210,41 @@ mod tests {
                 file_name: "very_long_contract_document_final_v2_approved.pdf".into(),
                 size_bytes: 2048,
                 is_dir: false,
+                is_downloading: false,
             }]),
         );
+
+        // Verify ExpandedIsland renders CountBubble badge when shelf_files > 0
+        state.mode = BotMode::ExpandedIsland;
+        state.screen_morph.current = 1.0;
+        state.screen_morph.target = 1.0;
+        state.shelf_morph.current = 0.0;
+        state.shelf_morph.target = 0.0;
+        let mut exp_badge_canvas = MockCanvas::new();
+        let exp_badge_root = BotRootView::from_state(&state);
+        exp_badge_root.paint(island_bounds, &mut exp_badge_canvas, &paint_ctx);
+        assert!(exp_badge_canvas
+            .commands
+            .iter()
+            .any(|c| matches!(c, DrawCommand::DrawText(_, t) if t == "1")));
+
+        // Verify tucked BottomRightCorner Droplet also renders CountBubble badge
+        state.mode = BotMode::Droplet;
+        state.placement = PlacementZone::BottomRightCorner;
+        state.corner_side = 1.0;
+        state.corner_stick.current = 1.0;
+        state.screen_morph.current = 0.0;
+        state.pill_morph.current = 0.0;
+        let mut corner_badge_canvas = MockCanvas::new();
+        let corner_root = BotRootView::from_state(&state);
+        corner_root.paint(Rect::new(0.0, 0.0, 72.0, 72.0), &mut corner_badge_canvas, &paint_ctx);
+        assert!(corner_badge_canvas
+            .commands
+            .iter()
+            .any(|c| matches!(c, DrawCommand::DrawText(_, t) if t == "1")));
+
+        state.corner_stick.current = 0.0;
+        state.corner_side = 0.0;
         state.mode = BotMode::FileShelf;
         state.screen_morph.current = 0.0;
         state.screen_morph.target = 0.0;

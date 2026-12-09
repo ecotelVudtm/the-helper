@@ -8,11 +8,11 @@ use helper_domain::geometry::{Size, VirtualPoint};
 use serde::{Deserialize, Serialize};
 
 fn default_island_width() -> f32 {
-    408.0
+    420.0
 }
 
 fn default_island_height() -> f32 {
-    224.0
+    168.0
 }
 
 fn default_ghost_mode() -> bool {
@@ -68,8 +68,8 @@ impl From<ConfigDto> for AppConfig {
         Self {
             position,
             island_size: Size::new(
-                dto.island_width.clamp(340.0, 560.0),
-                dto.island_height.clamp(195.0, 320.0),
+                dto.island_width.clamp(360.0, 560.0),
+                dto.island_height.clamp(150.0, 280.0),
             ),
             pill_size: defaults.pill_size,
             droplet_size: dto.droplet_size.clamp(108.0, 140.0),
@@ -180,5 +180,6 @@ pub fn build_shelf_item_from_path(raw_path: &str) -> Option<ShelfFileItem> {
         file_name,
         size_bytes: if meta.is_dir() { 0 } else { meta.len() },
         is_dir: meta.is_dir(),
+        is_downloading: false,
     })
 }

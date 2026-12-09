@@ -54,6 +54,7 @@ pub struct ShelfFileItem {
     pub file_name: String,
     pub size_bytes: u64,
     pub is_dir: bool,
+    pub is_downloading: bool,
 }
 
 /// Formats file size cleanly for display inside the shelf list.

@@ -167,7 +167,7 @@ impl AppState {
             shelf_height_spring: Spring1D::new(initial_shelf_h, 11.0),
             drop_hover_spring: Spring1D::new(0.0, 13.0),
             ceiling_stick: Spring1D::new(stick_initial, 11.0),
-            corner_stick: Spring1D::new(corner_initial, 11.0),
+            corner_stick: Spring1D::new(corner_initial, 7.5),
             corner_side,
             snap_pos: None,
             hover_controls_spring: Spring1D::new(0.0, 16.0),
@@ -248,6 +248,10 @@ impl AppState {
         )
     }
 
+    pub fn has_active_downloads(&self) -> bool {
+        self.shelf_files.iter().any(|item| item.is_downloading)
+    }
+
     pub fn is_animating(&self) -> bool {
         let target_tint = self.media.theme_tint.unwrap_or_default();
         !self.screen_morph.is_settled()
@@ -265,6 +269,7 @@ impl AppState {
             || self.audio_peak_smooth > 0.02
             || self.pending_single_click_secs.is_some()
             || self.is_drop_hover
+            || self.has_active_downloads()
             || self.current_tint.distance_sq(target_tint) > 0.00002
     }
 

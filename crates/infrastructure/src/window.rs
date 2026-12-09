@@ -40,7 +40,7 @@ use crate::audio::{WasapiAudioAdapter, WM_APP_AUDIO_UPDATE, WM_APP_SYSTEM_STATUS
 use crate::config_store::JsonConfigStore;
 use crate::display::{monitor_from_point, Win32DisplayAdapter};
 use crate::drag_drop::{
-    self, DropTargetRegistration, WM_APP_DROP_HOVER, WM_APP_FILES_DROPPED,
+    self, DropTargetRegistration, WM_APP_DOWNLOAD_DONE, WM_APP_DROP_HOVER, WM_APP_FILES_DROPPED,
 };
 use crate::media::{SmtcMediaAdapter, ThumbnailBitmap, WM_APP_MEDIA_UPDATE};
 use crate::renderer::GpuRenderer;
@@ -268,6 +268,7 @@ pub fn run_self_test() -> Result<(), String> {
             file_name: "sample.pdf".into(),
             size_bytes: 2048,
             is_dir: false,
+            is_downloading: false,
         }]),
     );
     let _ = reduce(&mut state, AppInput::EmptyAreaClicked);
@@ -791,6 +792,21 @@ unsafe extern "system" fn wnd_proc(
                 let items = rt.drop_target.take_dropped_items();
                 let eff = reduce(&mut rt.state, AppInput::FilesDropped(items));
                 apply_effects(rt, eff);
+            });
+            LRESULT(0)
+        }
+        WM_APP_DOWNLOAD_DONE => {
+            with_ctx(|rt| {
+                for done in rt.drop_target.take_completed_downloads() {
+                    let eff = reduce(
+                        &mut rt.state,
+                        AppInput::DownloadCompleted {
+                            temp_path: done.temp_path,
+                            item: done.item,
+                        },
+                    );
+                    apply_effects(rt, eff);
+                }
             });
             LRESULT(0)
         }

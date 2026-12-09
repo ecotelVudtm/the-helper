@@ -25,7 +25,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             position: None,
-            island_size: Size::new(408.0, 224.0),
+            island_size: Size::new(420.0, 168.0),
             pill_size: Size::new(416.0, 68.0),
             droplet_size: 112.0,
             corner_size: 72.0,

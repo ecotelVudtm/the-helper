@@ -1,22 +1,23 @@
 use helper_application::actions::UiAction;
 use helper_application::state::AppState;
 use helper_domain::geometry::{Rect, Size};
+use helper_ui_core::base::Interactive;
 use helper_ui_core::canvas::MembraneMedia;
 use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEvent};
-use helper_ui_core::tokens::GlassMaterial;
+use helper_ui_core::tokens::{Color, GlassMaterial};
 use helper_ui_core::RenderCanvas;
 
-use crate::lv1::{BotEyes, DropletShell, ResizeHandle};
-use crate::lv2::{IslandHeaderBar, IslandMediaDeck, IslandUtilityStrip};
+use crate::lv1::{BotEyes, CountBubble, DropletShell, ResizeHandle};
+use crate::lv2::{IslandHeaderBar, IslandMediaDeck};
 
-/// Lv3 View: Expanded Dynamic Island panel inside the frameless undulating liquid membrane.
+/// Lv3 View: Compact Expanded Dynamic Island panel with inline media + volume controls and top-right file badge.
 pub struct ExpandedIslandView {
     pub screen_morph: f32,
     pub shell: DropletShell,
     pub eyes: BotEyes,
     pub header_bar: IslandHeaderBar,
     pub media_deck: IslandMediaDeck,
-    pub utility_strip: IslandUtilityStrip,
+    pub badge_btn: Option<Interactive<CountBubble, UiAction>>,
     pub resize_handle: ResizeHandle,
 }
 
@@ -30,6 +31,19 @@ impl ExpandedIslandView {
         } else {
             MembraneMedia::None
         };
+        let shelf_count = state.shelf_files.len();
+        let accent = Color::from_tint_accent(state.current_tint);
+        let badge_btn = if shelf_count > 0 && content_alpha > 0.1 {
+            Some(
+                Interactive::new(
+                    CountBubble::new(shelf_count, 9.0, accent, content_alpha)
+                        .with_downloading(state.has_active_downloads()),
+                )
+                .with_on_click(UiAction::OpenFileShelf),
+            )
+        } else {
+            None
+        };
 
         Self {
             screen_morph,
@@ -38,7 +52,7 @@ impl ExpandedIslandView {
             eyes: BotEyes::new(screen_morph, pill_morph, &state.water_physics),
             header_bar: IslandHeaderBar::from_state(state, content_alpha),
             media_deck: IslandMediaDeck::from_state(state, content_alpha),
-            utility_strip: IslandUtilityStrip::from_state(state, content_alpha),
+            badge_btn,
             resize_handle: ResizeHandle::new((content_alpha * 1.1).clamp(0.0, 1.0)),
         }
     }
@@ -46,15 +60,15 @@ impl ExpandedIslandView {
     fn header_rect(bounds: Rect) -> Rect {
         Rect::new(
             bounds.x + 38.0,
-            bounds.y + 24.0,
+            bounds.y + 22.0,
             (bounds.width - 76.0).max(0.0),
             20.0,
         )
     }
 
     fn media_deck_rect(bounds: Rect) -> Rect {
-        let top = bounds.y + 50.0;
-        let bottom = bounds.bottom() - 52.0;
+        let top = bounds.y + 46.0;
+        let bottom = bounds.bottom() - 16.0;
         Rect::new(
             bounds.x + 26.0,
             top,
@@ -63,20 +77,16 @@ impl ExpandedIslandView {
         )
     }
 
-    fn utility_strip_rect(bounds: Rect) -> Rect {
-        let strip_w = (bounds.width - 120.0)
-            .clamp(190.0, 270.0)
-            .min((bounds.width - 56.0).max(0.0));
-        let strip_x = bounds.x + (bounds.width - strip_w) * 0.5;
-        Rect::new(strip_x, bounds.bottom() - 46.0, strip_w, 26.0)
+    fn badge_rect(bounds: Rect) -> Rect {
+        Rect::new(bounds.right() - 34.0, bounds.y + 12.0, 22.0, 22.0)
     }
 
     fn resize_handle_rect(bounds: Rect) -> Rect {
         Rect::new(
-            bounds.right() - 46.0,
-            bounds.bottom() - 40.0,
-            30.0,
-            24.0,
+            bounds.right() - 42.0,
+            bounds.bottom() - 36.0,
+            26.0,
+            22.0,
         )
     }
 }
@@ -96,10 +106,11 @@ impl Component for ExpandedIslandView {
                 .paint(Self::header_rect(bounds), canvas, ctx);
             self.media_deck
                 .paint(Self::media_deck_rect(bounds), canvas, ctx);
-            self.utility_strip
-                .paint(Self::utility_strip_rect(bounds), canvas, ctx);
             self.resize_handle
                 .paint(Self::resize_handle_rect(bounds), canvas, ctx);
+            if let Some(badge) = &self.badge_btn {
+                badge.paint(Self::badge_rect(bounds), canvas, ctx);
+            }
         }
 
         // Tiny centered top-crown eyes stay visible on top of the expanded Dynamic Island.
@@ -115,6 +126,11 @@ impl Component for ExpandedIslandView {
         if self.screen_morph <= 0.35 {
             return false;
         }
+        if let Some(badge) = &mut self.badge_btn {
+            if badge.on_event(Self::badge_rect(bounds), event, ctx) {
+                return true;
+            }
+        }
         if self
             .resize_handle
             .on_event(Self::resize_handle_rect(bounds), event, ctx)
@@ -124,12 +140,6 @@ impl Component for ExpandedIslandView {
         if self
             .media_deck
             .on_event(Self::media_deck_rect(bounds), event, ctx)
-        {
-            return true;
-        }
-        if self
-            .utility_strip
-            .on_event(Self::utility_strip_rect(bounds), event, ctx)
         {
             return true;
         }

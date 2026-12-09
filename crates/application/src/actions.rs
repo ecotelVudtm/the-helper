@@ -6,6 +6,7 @@ use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint};
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiAction {
     ToggleExpandedIsland,
+    OpenFileShelf,
     CollapseToCompact,
     ArmFileDrag { index: usize, local: Point },
     RemoveShelfFile(usize),
@@ -63,6 +64,10 @@ pub enum AppInput {
     SystemStatusChanged(SystemStatus),
     DropHoverChanged(bool),
     FilesDropped(Vec<ShelfFileItem>),
+    DownloadCompleted {
+        temp_path: String,
+        item: Option<ShelfFileItem>,
+    },
     Ui(UiAction),
     Tray(TrayAction),
 }

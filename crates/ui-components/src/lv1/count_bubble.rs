@@ -11,6 +11,7 @@ pub struct CountBubble {
     pub radius: f32,
     pub accent: Color,
     pub opacity: f32,
+    pub is_downloading: bool,
 }
 
 impl CountBubble {
@@ -20,7 +21,13 @@ impl CountBubble {
             radius,
             accent,
             opacity,
+            is_downloading: false,
         }
+    }
+
+    pub fn with_downloading(mut self, downloading: bool) -> Self {
+        self.is_downloading = downloading;
+        self
     }
 }
 
@@ -62,6 +69,23 @@ impl Component for CountBubble {
             (r * 0.24).max(1.5),
             Color::from_rgb_u8(255, 255, 255, 0.42 * self.opacity),
         );
+
+        if self.is_downloading {
+            let orbit_r = r + 2.6;
+            for k in 0..3 {
+                let angle =
+                    ctx.time_secs * 5.2 + (k as f32) * std::f32::consts::TAU / 3.0;
+                let dot = Point::new(
+                    center.x + angle.cos() * orbit_r,
+                    center.y + angle.sin() * orbit_r,
+                );
+                canvas.fill_circle(
+                    dot,
+                    1.9,
+                    Color::from_rgb_u8(230, 248, 255, (0.95 - k as f32 * 0.22) * self.opacity),
+                );
+            }
+        }
 
         let label = if self.count > 99 {
             "99+".to_string()

@@ -8,7 +8,7 @@ use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEv
 use helper_ui_core::tokens::{Color, ColorTokens, Spacing, TextAlign, TextStyle};
 use helper_ui_core::RenderCanvas;
 
-use crate::lv1::{AlbumArtBadge, AudioVisualizer, IconButton, ProgressSlider};
+use crate::lv1::{AlbumArtBadge, IconButton, ProgressSlider};
 
 struct DeckActionless<C>(C);
 
@@ -37,6 +37,17 @@ impl IslandMediaDeck {
             IconId::Pause
         } else {
             IconId::Play
+        };
+
+        let vol_icon = if state.audio.muted || state.audio.volume <= 0.01 {
+            IconId::VolumeMuted
+        } else {
+            IconId::VolumeHigh
+        };
+        let vol_value = if state.audio.muted {
+            0.0
+        } else {
+            state.audio.volume
         };
 
         let controls_row = Stack::row(Spacing::SM)
@@ -70,17 +81,23 @@ impl IslandMediaDeck {
                 ),
                 26.0,
             )
-            .push_flex(DeckActionless(Spacer::new(4.0, 4.0)))
+            .push_fixed(DeckActionless(Spacer::new(6.0, 4.0)), 6.0)
             .push_fixed(
-                DeckActionless(AudioVisualizer::new(
-                    5,
-                    state.audio_peak_smooth,
-                    state.media.is_playing,
+                IconButton::new(
+                    vol_icon,
+                    ColorTokens::TEXT_PRIMARY,
+                    24.0,
                     opacity,
-                    accent,
-                )),
-                36.0,
-            );
+                    UiAction::ToggleMute,
+                ),
+                24.0,
+            )
+            .push_flex(ProgressSlider::new(
+                vol_value,
+                opacity,
+                accent,
+                UiAction::SetVolume,
+            ));
 
         let info_col = Stack::column(3.0)
             .push_fixed(

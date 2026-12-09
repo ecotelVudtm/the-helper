@@ -11,8 +11,8 @@ use crate::state::{AppState, DragState};
 
 const DRAG_ARM_THRESHOLD_PX: i32 = 4;
 const FILE_DRAG_THRESHOLD_PX: i32 = 5;
-const MIN_ISLAND_SIZE: Size = Size::new(340.0, 195.0);
-const MAX_ISLAND_SIZE: Size = Size::new(560.0, 320.0);
+const MIN_ISLAND_SIZE: Size = Size::new(360.0, 150.0);
+const MAX_ISLAND_SIZE: Size = Size::new(560.0, 280.0);
 const VOLUME_HUD_DURATION_SECS: f32 = 1.8;
 const MAX_SHELF_ITEMS: usize = 50;
 const VISIBLE_SHELF_ROWS: usize = 5;
@@ -270,7 +270,8 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                         _ => CORNER_EXIT_DIP,
                     };
                     let d = dist_bottom.max(dist_side);
-                    (1.0 - ((d - 14.0) / (CORNER_EXIT_DIP - 14.0)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+                    let prox = (1.0 - (d / 20.0).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+                    prox * prox
                 }
             } else {
                 0.0
@@ -476,7 +477,29 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 state.shelf_scroll_offset = 0;
                 state.shelf_height_spring.target = state.target_shelf_height();
                 open_file_shelf(state, &mut effects);
-                effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
+                let ready = ready_shelf_items(state);
+                effects.push(AppEffect::SaveShelf(ready));
+                effects.push(AppEffect::RequestRedraw);
+            }
+        }
+        AppInput::DownloadCompleted { temp_path, item } => {
+            let key = temp_path.to_ascii_lowercase();
+            if let Some(pos) = state
+                .shelf_files
+                .iter()
+                .position(|existing| existing.path.to_ascii_lowercase() == key)
+            {
+                if let Some(ready_item) = item {
+                    state.shelf_files[pos] = ready_item;
+                } else {
+                    state.shelf_files.remove(pos);
+                }
+                let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
+                state.shelf_height_spring.target = state.target_shelf_height();
+                refresh_emotion(state);
+                let ready = ready_shelf_items(state);
+                effects.push(AppEffect::SaveShelf(ready));
                 effects.push(AppEffect::RequestRedraw);
             }
         }
@@ -489,6 +512,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     collapse_to_compact(state, &mut effects);
                 }
             },
+            UiAction::OpenFileShelf => {
+                open_file_shelf(state, &mut effects);
+            }
             UiAction::CollapseToCompact => {
                 collapse_to_compact(state, &mut effects);
             }
@@ -512,7 +538,8 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
                     state.shelf_height_spring.target = state.target_shelf_height();
                     refresh_emotion(state);
-                    effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
+                    let ready = ready_shelf_items(state);
+                    effects.push(AppEffect::SaveShelf(ready));
                     effects.push(AppEffect::RequestRedraw);
                 }
             }
@@ -732,16 +759,21 @@ fn finish_drag(state: &mut AppState, effects: &mut Vec<AppEffect>) {
                 || (target.y - state.window_pos.y).abs() > 1
                 || state.placement.is_bottom_corner()
             {
+                let stiffness = if state.placement.is_bottom_corner() {
+                    8.5
+                } else {
+                    11.0
+                };
                 state.snap_pos = Some((
                     Spring1D {
                         current: state.window_pos.x as f32,
                         target: target.x as f32,
-                        stiffness: 11.0,
+                        stiffness,
                     },
                     Spring1D {
                         current: state.window_pos.y as f32,
                         target: target.y as f32,
-                        stiffness: 11.0,
+                        stiffness,
                     },
                 ));
                 effects.push(AppEffect::RequestRedraw);
@@ -813,6 +845,15 @@ fn refresh_emotion(state: &mut AppState) {
             }
         }
     };
+}
+
+fn ready_shelf_items(state: &AppState) -> Vec<helper_domain::bot::ShelfFileItem> {
+    state
+        .shelf_files
+        .iter()
+        .filter(|item| !item.is_downloading)
+        .cloned()
+        .collect()
 }
 
 fn window_center(state: &AppState) -> VirtualPoint {
@@ -1129,12 +1170,14 @@ mod tests {
             file_name: "report.pdf".into(),
             size_bytes: 4096,
             is_dir: false,
+            is_downloading: false,
         };
         let f2 = ShelfFileItem {
             path: "C:\\Docs\\slides.pptx".into(),
             file_name: "slides.pptx".into(),
             size_bytes: 8192,
             is_dir: false,
+            is_downloading: false,
         };
         let drop_eff = reduce(
             &mut state,
@@ -1301,12 +1344,12 @@ mod tests {
                 screen: VirtualPoint::new(origin.x + 56, origin.y + 56),
             },
         );
-        // Drag near bottom-right corner of primary monitor (1920x1040 work area)
+        // Drag near bottom-right corner of primary monitor (dist <= 14px)
         reduce(
             &mut state,
             AppInput::PointerMoved {
                 local: Point::new(56.0, 56.0),
-                screen: VirtualPoint::new(1920 - 65, 1040 - 65),
+                screen: VirtualPoint::new(1920 - 60, 1040 - 60),
             },
         );
         assert_eq!(state.placement, PlacementZone::BottomRightCorner);
@@ -1316,12 +1359,12 @@ mod tests {
         reduce(
             &mut state,
             AppInput::PointerUp {
-                screen: VirtualPoint::new(1920 - 65, 1040 - 65),
+                screen: VirtualPoint::new(1920 - 60, 1040 - 60),
             },
         );
         assert!(state.snap_pos.is_some());
 
-        for _ in 0..90 {
+        for _ in 0..160 {
             reduce(
                 &mut state,
                 AppInput::Tick {
@@ -1346,5 +1389,64 @@ mod tests {
         assert!(!state.config.ghost_mode);
         assert!(eff.contains(&AppEffect::SetGhostMode(false)));
         assert!(eff.iter().any(|e| matches!(e, AppEffect::SaveConfig(c) if !c.ghost_mode)));
+    }
+
+    #[test]
+    fn download_completed_replaces_or_removes_placeholder_cleanly() {
+        let mut state = multi_monitor_state();
+        let placeholder_ok = ShelfFileItem {
+            path: "download://1".into(),
+            file_name: "photo.png".into(),
+            size_bytes: 0,
+            is_dir: false,
+            is_downloading: true,
+        };
+        let placeholder_fail = ShelfFileItem {
+            path: "download://2".into(),
+            file_name: "broken.png".into(),
+            size_bytes: 0,
+            is_dir: false,
+            is_downloading: true,
+        };
+        let drop_eff = reduce(
+            &mut state,
+            AppInput::FilesDropped(vec![placeholder_ok, placeholder_fail]),
+        );
+        assert!(state.has_active_downloads());
+        assert!(drop_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::SaveShelf(v) if v.is_empty())));
+
+        // Success replaces in-place
+        let ready = ShelfFileItem {
+            path: "C:\\Downloads\\photo.png".into(),
+            file_name: "photo.png".into(),
+            size_bytes: 12_345,
+            is_dir: false,
+            is_downloading: false,
+        };
+        let eff_ok = reduce(
+            &mut state,
+            AppInput::DownloadCompleted {
+                temp_path: "download://1".into(),
+                item: Some(ready.clone()),
+            },
+        );
+        assert_eq!(state.shelf_files[0], ready);
+        assert!(state.has_active_downloads());
+        assert!(eff_ok
+            .iter()
+            .any(|e| matches!(e, AppEffect::SaveShelf(v) if v.len() == 1)));
+
+        // Failure removes placeholder cleanly
+        reduce(
+            &mut state,
+            AppInput::DownloadCompleted {
+                temp_path: "download://2".into(),
+                item: None,
+            },
+        );
+        assert!(!state.has_active_downloads());
+        assert_eq!(state.shelf_files.len(), 1);
     }
 }

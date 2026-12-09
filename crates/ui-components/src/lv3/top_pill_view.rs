@@ -1,6 +1,7 @@
 use helper_application::actions::UiAction;
 use helper_application::state::AppState;
 use helper_domain::geometry::{Rect, Size};
+use helper_ui_core::base::Interactive;
 use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEvent};
 use helper_ui_core::tokens::{Color, GlassMaterial};
 use helper_ui_core::RenderCanvas;
@@ -12,9 +13,7 @@ use crate::lv2::{DropletFace, TopPillBar};
 pub struct TopPillView {
     pub face: DropletFace,
     pub bar: TopPillBar,
-    pub shelf_count: usize,
-    pub accent: Color,
-    pub badge_opacity: f32,
+    pub badge_btn: Option<Interactive<CountBubble, UiAction>>,
 }
 
 impl TopPillView {
@@ -25,6 +24,19 @@ impl TopPillView {
         let bar_alpha = ((pill_morph - 0.50) / 0.50).clamp(0.0, 1.0)
             * (1.0 - screen_morph * 2.0).clamp(0.0, 1.0)
             * (1.0 - shelf_morph * 2.0).clamp(0.0, 1.0);
+        let shelf_count = state.shelf_files.len();
+        let accent = Color::from_tint_accent(state.current_tint);
+        let badge_btn = if shelf_count > 0 && bar_alpha > 0.1 {
+            Some(
+                Interactive::new(
+                    CountBubble::new(shelf_count, 8.5, accent, bar_alpha)
+                        .with_downloading(state.has_active_downloads()),
+                )
+                .with_on_click(UiAction::OpenFileShelf),
+            )
+        } else {
+            None
+        };
         Self {
             face: DropletFace::new(
                 screen_morph,
@@ -35,9 +47,7 @@ impl TopPillView {
             )
             .with_ceiling_stick(state.ceiling_stick.current),
             bar: TopPillBar::from_state(state, bar_alpha),
-            shelf_count: state.shelf_files.len(),
-            accent: Color::from_tint_accent(state.current_tint),
-            badge_opacity: bar_alpha,
+            badge_btn,
         }
     }
 
@@ -66,9 +76,8 @@ impl Component for TopPillView {
         self.face.paint(bounds, canvas, ctx);
         self.bar.paint(Self::bar_rect(bounds), canvas, ctx);
 
-        if self.shelf_count > 0 && self.badge_opacity > 0.1 {
-            CountBubble::new(self.shelf_count, 8.5, self.accent, self.badge_opacity)
-                .paint(Self::badge_rect(bounds), canvas, ctx);
+        if let Some(badge) = &self.badge_btn {
+            badge.paint(Self::badge_rect(bounds), canvas, ctx);
         }
     }
 
@@ -78,6 +87,11 @@ impl Component for TopPillView {
         event: &UiEvent,
         ctx: &mut EventCtx<Self::Action>,
     ) -> bool {
+        if let Some(badge) = &mut self.badge_btn {
+            if badge.on_event(Self::badge_rect(bounds), event, ctx) {
+                return true;
+            }
+        }
         if self.bar.on_event(Self::bar_rect(bounds), event, ctx) {
             return true;
         }

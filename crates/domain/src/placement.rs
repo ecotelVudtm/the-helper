@@ -3,8 +3,8 @@ use crate::geometry::{MonitorInfo, VirtualPoint};
 
 pub const TOP_DOCK_ENTER_DIP: f32 = 34.0;
 pub const TOP_DOCK_EXIT_DIP: f32 = 58.0;
-pub const CORNER_ENTER_DIP: f32 = 42.0;
-pub const CORNER_EXIT_DIP: f32 = 68.0;
+pub const CORNER_ENTER_DIP: f32 = 14.0;
+pub const CORNER_EXIT_DIP: f32 = 36.0;
 
 /// Resolves the monitor containing `point`, or the nearest connected monitor, falling back to primary.
 pub fn resolve_monitor(point: VirtualPoint, monitors: &[MonitorInfo]) -> Option<&MonitorInfo> {
@@ -207,27 +207,27 @@ mod tests {
         let mon = &sample_monitors()[0];
         let orb = (112, 112);
 
-        // Bottom-left enter (dist_left=15 <= 42, dist_bottom=20 <= 42)
+        // Bottom-left enter (dist_left=8 <= 14, dist_bottom=8 <= 14)
         let bl = detect_placement_zone(
-            VirtualPoint::new(15, mon.work_area.bottom - orb.1 - 20),
+            VirtualPoint::new(8, mon.work_area.bottom - orb.1 - 8),
             orb,
             mon,
             PlacementZone::Floating,
         );
         assert_eq!(bl, PlacementZone::BottomLeftCorner);
 
-        // Stays tucked at 55px due to exit threshold (68px)
+        // Stays tucked at 24px due to exit threshold (36px)
         let bl_hold = detect_placement_zone(
-            VirtualPoint::new(55, mon.work_area.bottom - orb.1 - 55),
+            VirtualPoint::new(24, mon.work_area.bottom - orb.1 - 24),
             orb,
             mon,
             bl,
         );
         assert_eq!(bl_hold, PlacementZone::BottomLeftCorner);
 
-        // Exits past 68px
+        // Exits past 36px
         let bl_exit = detect_placement_zone(
-            VirtualPoint::new(90, mon.work_area.bottom - orb.1 - 90),
+            VirtualPoint::new(48, mon.work_area.bottom - orb.1 - 48),
             orb,
             mon,
             bl_hold,
@@ -237,8 +237,8 @@ mod tests {
         // Bottom-right enter & flush snap
         let br = detect_placement_zone(
             VirtualPoint::new(
-                mon.work_area.right - orb.0 - 18,
-                mon.work_area.bottom - orb.1 - 25,
+                mon.work_area.right - orb.0 - 8,
+                mon.work_area.bottom - orb.1 - 10,
             ),
             orb,
             mon,

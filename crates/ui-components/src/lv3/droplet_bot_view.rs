@@ -11,16 +11,18 @@ use helper_ui_core::RenderCanvas;
 use crate::lv1::CountBubble;
 use crate::lv2::DropletFace;
 
-/// Lv3 View: Complete floating sloshing water orb bot view with top-right liquid count bubble & drop-hover hint.
+/// Lv3 View: Complete floating/tucked water orb bot view with always-visible liquid count bubble & drop-hover hint.
 #[derive(Debug, Clone)]
 pub struct DropletBotView {
     pub face: DropletFace,
     pub shelf_count: usize,
+    pub is_downloading: bool,
     pub is_drop_hover: bool,
     pub accent: Color,
     pub screen_morph: f32,
     pub pill_morph: f32,
     pub corner_stick: f32,
+    pub corner_side: f32,
 }
 
 impl DropletBotView {
@@ -34,6 +36,7 @@ impl DropletBotView {
         material: GlassMaterial,
         emotion: DropletEmotion,
         shelf_count: usize,
+        is_downloading: bool,
         is_drop_hover: bool,
         accent: Color,
     ) -> Self {
@@ -41,11 +44,13 @@ impl DropletBotView {
             face: DropletFace::new(screen_morph, pill_morph, physics, material, emotion)
                 .with_corner_stick(corner_stick, corner_side),
             shelf_count,
+            is_downloading,
             is_drop_hover,
             accent,
             screen_morph,
             pill_morph,
             corner_stick,
+            corner_side,
         }
     }
 }
@@ -79,12 +84,24 @@ impl Component for DropletBotView {
                     );
             }
 
-            if self.shelf_count > 0 && self.corner_stick <= 0.35 {
-                // Separate mini floating water-bubble badge at classic top-right corner
-                let bx = (center.x + orb_r * 0.78).min(bounds.right() - 12.0);
-                let by = (center.y - orb_r * 0.76).max(bounds.y + 12.0);
-                let badge_rect = Rect::new(bx - 11.0, by - 11.0, 22.0, 22.0);
-                CountBubble::new(self.shelf_count, 9.5, self.accent, 1.0)
+            if self.shelf_count > 0 {
+                // Always-visible water-bubble badge: smoothly shifts onto the visible inner dome arc when tucked
+                let cs = self.corner_stick.clamp(0.0, 1.0);
+                let normal_x = (center.x + orb_r * 0.78).min(bounds.right() - 12.0);
+                let normal_y = (center.y - orb_r * 0.76).max(bounds.y + 12.0);
+                let corner_x = if self.corner_side >= 0.0 {
+                    bounds.x + 20.0
+                } else {
+                    bounds.right() - 20.0
+                };
+                let corner_y = bounds.y + 20.0;
+                let bx = normal_x + (corner_x - normal_x) * cs;
+                let by = normal_y + (corner_y - normal_y) * cs;
+                let r = 9.5 - 1.5 * cs;
+                let d = r * 2.0 + 3.0;
+                let badge_rect = Rect::new(bx - d * 0.5, by - d * 0.5, d, d);
+                CountBubble::new(self.shelf_count, r, self.accent, 1.0)
+                    .with_downloading(self.is_downloading)
                     .paint(badge_rect, canvas, ctx);
             }
         }
