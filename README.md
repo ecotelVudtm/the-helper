@@ -1,11 +1,11 @@
 # The Helper 💧
 
-> **A liquid-orb Dynamic Island & Cross-App File Shelf for Windows 10/11 — written 100% in Pure Native Rust (~398 KB).**  
+> **A liquid-orb Dynamic Island & Cross-App File Shelf for Windows 10/11 — written 100% in Pure Native Rust (~424 KB).**  
 > No Electron, no WebView2, no embedded Chromium. Just a single native `.exe` rendered directly on Windows GPU.
 
 [![Language](https://img.shields.io/badge/Rust-Pure%20Native-orange.svg)](#)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6.svg)](#)
-[![License](https://img.shields.io/badge/License-MIT%20%2B%20Credit-2ea44f.svg)](#license--attribution)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](#license--attribution)
 
 ---
 
@@ -15,15 +15,15 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
 
 1. **🎵 Background Music & YouTube Dynamic Island:**
    - Automatically detects what's playing from **YouTube (Chrome/Edge/Firefox/Brave/Cốc Cốc), Spotify, VLC, Media Player…** — **without touching or focusing those tabs**.
-   - Displays album artwork, smooth scrolling track title, **Prev / Play-Pause / Next** controls, an **interactive seek bar**, live clock, battery status, and a real-time audio level visualizer.
-   - **Adaptive Song Color:** The water orb, top pill, sliders, and visualizer smoothly shift hue to match the dominant color of the current track's artwork.
-2. **📁 Cross-App Drag-and-Drop File Shelf:**
-   - Drag any file or folder onto the droplet → it **swells up** to welcome the drop, saves the reference in a pop-open shelf, and displays a sleek **mini count bubble** at the top-right.
-   - Switch freely to Gmail, Discord, Zalo, Google Drive, Explorer, or VS Code → click once to open the shelf and **drag files straight out** into your destination.
-3. **💧 Fluid Liquid Physics, Ceiling Pill & Bottom-Corner Tuck:**
+   - Compact **Expanded Island** places **Prev / Play-Pause / Next**, **mute & volume slider**, **interactive seek bar**, marquee title, album artwork, clock, and battery cleanly in one streamlined view.
+   - **Adaptive Song Color:** The water orb, top pill, sliders, and file badge smoothly shift hue to match the dominant color of the current track's artwork.
+2. **📁 Cross-App & Multi-Source Drag-and-Drop File Shelf:**
+   - Drag any local file/folder, **Zalo / Messenger attachment (`FileGroupDescriptorW`), dragged browser image (`PNG` / `DIB`), or web file/image URL** directly onto the droplet → it **swells up**, caches remote/virtual payloads automatically into `%LOCALAPPDATA%\the-helper\downloads\` with a **3-dot orbiting download spinner**, and keeps an **always-visible file count badge** across every mode (`Droplet`, `TopPill`, `ExpandedIsland`, and bottom-corner bubbles).
+   - Switch freely to Gmail, Discord, Zalo, Google Drive, Explorer, or VS Code → click the orb or the count badge to open the shelf and **drag ready files straight out** into your destination.
+3. **💧 Fluid Liquid Physics, Ceiling Pill & Realistic Bottom-Corner Tuck:**
    - Two borderless eyes track your pointer smoothly with zero jitter and blink naturally, while dragging tilts and sloshes the water body.
    - Drag near the **top edge** to morph into a **ceiling-clinging Dynamic Island pill** with a flared liquid meniscus; pull down to return smoothly to the round orb right under your cursor.
-   - Drag into the **bottom-left or bottom-right corner** to tuck it into a compact **quarter-circle water bubble** clinging flush to the corner edges — minimal footprint, ignores accidental clicks, and expands smoothly when dragged back out.
+   - Drag right up against the **bottom-left or bottom-right corner walls** (`≤ 14 px`) to tuck cleanly into a compact **quarter-circle water bubble** clinging flush to the corner edges — stays round until genuinely touching the corner, keeps the file badge peeking inside the arc, ignores accidental clicks, and expands smoothly when dragged back out.
 4. **👻 Ghost Mode Enabled by Default:**
    - Automatically hidden from screenshots, screen recordings, screen sharing (Discord, Zoom, Google Meet, Teams, OBS), and virtual cameras — you see it, your viewers don't. You can toggle this anytime via right-click or the System Tray menu.
 
@@ -33,8 +33,8 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
 
 | Action | Result |
 | :--- | :--- |
-| **Drag & drop files/folders onto the orb** | Orb swells up; releasing opens **File Shelf** and updates the top-right count bubble |
-| **Single-click** the orb or pill empty space | Opens or closes the **File Shelf** |
+| **Drag & drop files, images, or web links onto the orb** | Orb swells up; remote/virtual items download cleanly with an orbiting spinner and open **File Shelf** |
+| **Single-click** the orb, pill empty space, or the **count badge** | Opens or closes the **File Shelf** (accessible from any compact or expanded mode) |
 | **Drag any item row** out of the shelf | Drops that file directly into Chrome, Gmail, Discord, Zalo, Explorer, IDE… |
 | **Double-click** the orb or pill | Expands into full **Dynamic Island** (double-click again to collapse) |
 | **Drag to the top screen edge** | Morphs into the **Top Pill** (glides flush onto the ceiling meniscus on release) |
@@ -54,7 +54,7 @@ Instead of holding down a dragged file while hitting `Alt+Tab` to find the right
 | :--- | :--- | :--- |
 | **Media reading & controls** | `WinRT SMTC` (`GlobalSystemMediaTransportControls`) | Reads active media title, artist, artwork, and timeline, and sends Play/Pause/Prev/Next/Seek commands. **Never** touches, resizes, or steals focus from your browser tabs or windows. |
 | **Volume & audio waves** | `Win32 WASAPI` (`IAudioEndpointVolume`, `IAudioMeterInformation`, `IPropertyStore`) | Reads master volume, mute state, output device name, and live peak amplitude for the visualizer; updates master volume only when you scroll or drag the slider. |
-| **File Shelf drag-and-drop** | `Win32 OLE` (`RegisterDragDrop`, `DoDragDrop`, `DROPEFFECT_COPY \| DROPEFFECT_LINK`) | **Never copies, moves, or modifies** your original files. Only stores file path references. Clicking remove (`×`) or clear (trash) removes only the shelf entry — your disk files remain untouched. |
+| **File Shelf drag-and-drop** | `Win32 OLE` (`RegisterDragDrop`, `DoDragDrop`, `FileGroupDescriptorW`), `URLDownloadToFileW` | Local files stay **reference-only** (never copied/deleted). Virtual attachments, dragged images, and dropped URLs are cached safely under `%LOCALAPPDATA%\the-helper\downloads\` so target apps receive real local files on drag-out. |
 | **Ghost Mode (Capture Protection)** | `Win32 SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE` / `WDA_NONE`) | Enabled by default so the overlay stays 100% visible on your monitor while completely invisible to screenshots, OBS, screen shares, and virtual cameras. |
 | **Clock & battery** | `GetLocalTime`, `GetSystemPowerStatus` | Polls local clock and battery percentage/charging status once per second. |
 | **Local storage** | `%LOCALAPPDATA%\the-helper\config.json` & `shelf.json` | Stores window coordinates, dimensions, Ghost Mode preference, and shelf paths only. **Zero Registry edits**, **zero background services**, MSIX clean-uninstall compatible. |
@@ -68,14 +68,14 @@ Measured on **Windows 11 x64** (`target\release\the-helper.exe`, size-optimized 
 
 | Metric | Measured Result | Notes |
 | :--- | :--- | :--- |
-| **`.exe` binary size** | **398.5 KB** (`408,064` bytes) | Single standalone native executable, zero external runtime required |
-| **`.msix` installer size** | **228.5 KB** (`233,957` bytes) | Includes executable + Microsoft Store PNG icon set |
+| **`.exe` binary size** | **424.0 KB** (`434,176` bytes) | Single standalone native executable, zero external runtime required |
+| **`.msix` installer size** | **243.2 KB** (`249,079` bytes) | Includes executable + Microsoft Store PNG icon set |
 | **Private Memory (RAM)** | **~36.8 MB** | Dedicated process memory while visible and animating |
 | **Working Set (incl. Windows GPU DLLs)** | **~58.5 MB** | Includes shared `Direct3D 11` / `Direct2D` / `DirectComposition` system DLLs |
 | **Threads** | **5 threads** | UI STA + GPU renderer, SMTC monitor, WASAPI/System monitor |
 | **Active CPU usage** | **~0.34%** | 5-second average on a 12-logical-core CPU while visible & animating |
 | **Idle CPU when hidden (`Hide Bot`)** | **0%** | Pauses render loop (`INFINITE` wait) + calls `IDXGIDevice3::Trim()` to trim VRAM |
-| **Automated verification** | **23/23 unit tests** + `--self-test` | Covers domain physics/placement, reducer state machine, UI views, Win32/D2D/DComp & OLE DragDrop |
+| **Automated verification** | **24/24 unit tests** + `--self-test` | Covers domain physics/placement, reducer state machine, async downloads, UI views, Win32/D2D/DComp & OLE DragDrop |
 
 > *Comparison: typical Electron-based desktop widgets consume 150–350 MB RAM and tens of MBs on disk. Writing in pure Rust directly against Windows GPU APIs keeps The Helper at ~1/10th the memory footprint with instant startup.*
 
@@ -127,14 +127,15 @@ The project enforces **Clean Architecture** across a 6-crate Cargo Workspace wit
 
 ## 📜 License & Attribution
 
-Released under the **MIT License** — see [LICENSE](./LICENSE) for full terms.
+Released under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](./LICENSE) for full terms.
 
 ### ⚠️ Note on Cloning, Forking, or Adapting
-You are **free to** download, study, modify, package, or build new products from this codebase under the MIT License. **However**, if you **clone, fork, copy, or recreate any part of this project**, please **preserve the copyright notice and give clear credit (Attribution) to the original author** in your project's `README.md` / *About* section:
+Under **GNU GPL-3.0**, you are free to inspect, study, modify, and redistribute this software, provided that any redistributed binary or derivative work **is also licensed under GNU GPL-3.0**, includes its **full corresponding source code**, preserves all copyright notices, and gives clear attribution to the original author:
 
 ```text
 Original Author: Đặng Thái Minh Vũ (@ecotelVudtm)
 Original Repository: https://github.com/ecotelVudtm/the-helper
+License: GNU GPL-3.0
 ```
 
 Thank you for respecting the work behind this project! 💧
