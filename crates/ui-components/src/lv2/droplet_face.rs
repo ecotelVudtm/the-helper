@@ -27,6 +27,11 @@ impl DropletFace {
             eyes: BotEyes::new(screen_morph, pill_morph, physics),
         }
     }
+
+    pub fn with_ceiling_stick(mut self, stick: f32) -> Self {
+        self.shell = self.shell.with_ceiling_stick(stick);
+        self
+    }
 }
 
 impl Component for DropletFace {

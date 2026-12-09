@@ -35,6 +35,11 @@ impl DropletShell {
         self.shape = self.shape.with_media(media, media_alpha);
         self
     }
+
+    pub fn with_ceiling_stick(mut self, stick: f32) -> Self {
+        self.shape = self.shape.with_ceiling_stick(stick);
+        self
+    }
 }
 
 impl Component for DropletShell {

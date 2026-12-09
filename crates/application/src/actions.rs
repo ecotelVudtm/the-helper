@@ -1,4 +1,4 @@
-use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, SystemStatus, ToolId};
+use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, ShelfFileItem, SystemStatus};
 use helper_domain::config::AppConfig;
 use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint};
 
@@ -7,7 +7,9 @@ use helper_domain::geometry::{MonitorInfo, Point, VirtualPoint};
 pub enum UiAction {
     ToggleExpandedIsland,
     CollapseToCompact,
-    LaunchTool(ToolId),
+    ArmFileDrag { index: usize, local: Point },
+    RemoveShelfFile(usize),
+    ClearShelf,
     TogglePlayPause,
     PrevTrack,
     NextTrack,
@@ -58,6 +60,8 @@ pub enum AppInput {
     MediaThumbnailUpdated(bool),
     AudioChanged(AudioStatus),
     SystemStatusChanged(SystemStatus),
+    DropHoverChanged(bool),
+    FilesDropped(Vec<ShelfFileItem>),
     Ui(UiAction),
     Tray(TrayAction),
 }
@@ -78,6 +82,8 @@ pub enum AppEffect {
     AdjustSystemVolume(f32),
     ToggleSystemMute,
     SaveConfig(AppConfig),
+    SaveShelf(Vec<ShelfFileItem>),
+    BeginFileDragOut(String),
     RequestRedraw,
     ExitApp,
 }

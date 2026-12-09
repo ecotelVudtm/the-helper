@@ -1,6 +1,6 @@
 use helper_domain::bot::{
-    AudioStatus, BotMode, DropletEmotion, MediaPlaybackInfo, PlacementZone, SystemStatus,
-    ThemeTint, ToolId,
+    AudioStatus, BotMode, DropletEmotion, MediaPlaybackInfo, PlacementZone, ShelfFileItem,
+    SystemStatus, ThemeTint,
 };
 use helper_domain::config::AppConfig;
 use helper_domain::geometry::{MonitorInfo, Point, Size, VirtualPoint};
@@ -9,7 +9,7 @@ use helper_domain::placement::{
     clamp_window_to_monitor, default_droplet_position, detect_placement_zone, resolve_monitor,
 };
 
-/// Pointer drag / resize state machine.
+/// Pointer drag / resize / file-drag-out state machine.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DragState {
     Idle,
@@ -21,6 +21,10 @@ pub enum DragState {
         grab_ratio: Point,
         velocity: Point,
         last_screen: VirtualPoint,
+    },
+    ArmedFileDrag {
+        index: usize,
+        start_screen: VirtualPoint,
     },
     Resizing {
         start_screen: VirtualPoint,
@@ -39,8 +43,16 @@ pub struct AppState {
     pub screen_morph: Spring1D,
     /// `0.0` = round `Droplet`, `1.0` = horizontal `TopPill`.
     pub pill_morph: Spring1D,
-    /// `0.0` = closed, `1.0` = single-click `ToolDock`.
-    pub tool_morph: Spring1D,
+    /// `0.0` = closed, `1.0` = single-click `FileShelf`.
+    pub shelf_morph: Spring1D,
+    /// Smoothly animates `FileShelf` height on add/remove/clear.
+    pub shelf_height_spring: Spring1D,
+    /// Smoothly swells the orb when dragging files over it.
+    pub drop_hover_spring: Spring1D,
+    /// Smooth ceiling meniscus adhesion (`0.0` = floating, `1.0` = flush on ceiling).
+    pub ceiling_stick: Spring1D,
+    /// Smooth spring glide onto `TopDock` when released.
+    pub snap_pos: Option<(Spring1D, Spring1D)>,
     pub hover_controls_spring: Spring1D,
     pub water_physics: WaterBodyPhysics,
     pub window_pos: VirtualPoint,
@@ -62,12 +74,22 @@ pub struct AppState {
     pub system: SystemStatus,
     pub current_tint: ThemeTint,
     pub pending_single_click_secs: Option<f32>,
-    pub tool_status_message: Option<String>,
+    pub shelf_files: Vec<ShelfFileItem>,
+    pub shelf_scroll_offset: usize,
+    pub is_drop_hover: bool,
     pub time_secs: f32,
 }
 
 impl AppState {
     pub fn new(config: AppConfig, monitors: Vec<MonitorInfo>) -> Self {
+        Self::with_shelf(config, monitors, Vec::new())
+    }
+
+    pub fn with_shelf(
+        config: AppConfig,
+        monitors: Vec<MonitorInfo>,
+        shelf_files: Vec<ShelfFileItem>,
+    ) -> Self {
         let initial_monitors = if monitors.is_empty() {
             vec![MonitorInfo::default()]
         } else {
@@ -107,14 +129,25 @@ impl AppState {
             window_pos.y + init_px.1 / 2,
         );
 
-        Self {
+        let initial_shelf_h = Self::target_shelf_height_for(shelf_files.len());
+        let stick_initial = if placement == PlacementZone::TopDock {
+            1.0
+        } else {
+            0.0
+        };
+
+        let mut s = Self {
             config,
             mode,
             placement,
             emotion: DropletEmotion::Idle,
             screen_morph: Spring1D::new(0.0, 11.0),
             pill_morph: Spring1D::new(pill_initial, 13.0),
-            tool_morph: Spring1D::new(0.0, 12.0),
+            shelf_morph: Spring1D::new(0.0, 12.0),
+            shelf_height_spring: Spring1D::new(initial_shelf_h, 11.0),
+            drop_hover_spring: Spring1D::new(0.0, 13.0),
+            ceiling_stick: Spring1D::new(stick_initial, 11.0),
+            snap_pos: None,
             hover_controls_spring: Spring1D::new(0.0, 16.0),
             water_physics: WaterBodyPhysics::new(),
             window_pos,
@@ -135,28 +168,44 @@ impl AppState {
             system: SystemStatus::default(),
             current_tint: ThemeTint::default(),
             pending_single_click_secs: None,
-            tool_status_message: None,
+            shelf_files,
+            shelf_scroll_offset: 0,
+            is_drop_hover: false,
             time_secs: 0.0,
+        };
+        if !s.shelf_files.is_empty() {
+            s.emotion = DropletEmotion::HoldingFiles;
+        }
+        s
+    }
+
+    pub fn target_shelf_height_for(count: usize) -> f32 {
+        if count == 0 {
+            126.0
+        } else {
+            let visible_rows = count.min(5) as f32;
+            (58.0 + visible_rows * 38.0 + 18.0).clamp(116.0, 270.0)
         }
     }
 
-    pub fn available_tools(&self) -> Vec<ToolId> {
-        vec![ToolId::HtmlScanner]
+    pub fn target_shelf_height(&self) -> f32 {
+        Self::target_shelf_height_for(self.shelf_files.len())
     }
 
-    pub fn tool_dock_size(&self) -> Size {
-        let w = (164.0 + self.available_tools().len() as f32 * 84.0).clamp(248.0, 460.0);
-        Size::new(w, 132.0)
+    pub fn shelf_size(&self) -> Size {
+        Size::new(320.0, self.shelf_height_spring.current)
     }
 
     pub fn current_logical_size(&self) -> Size {
-        let droplet = Size::new(self.config.droplet_size, self.config.droplet_size);
+        let swell = 1.0 + 0.24 * self.drop_hover_spring.current.clamp(0.0, 1.0);
+        let droplet_side = self.config.droplet_size * swell;
+        let droplet = Size::new(droplet_side, droplet_side);
         let compact = droplet.lerp(self.config.pill_size, self.pill_morph.current.clamp(0.0, 1.0));
         let with_island = compact.lerp(
             self.config.island_size,
             self.screen_morph.current.clamp(0.0, 1.0),
         );
-        with_island.lerp(self.tool_dock_size(), self.tool_morph.current.clamp(0.0, 1.0))
+        with_island.lerp(self.shelf_size(), self.shelf_morph.current.clamp(0.0, 1.0))
     }
 
     pub fn current_physical_size(&self) -> (i32, i32) {
@@ -175,13 +224,18 @@ impl AppState {
         let target_tint = self.media.theme_tint.unwrap_or_default();
         !self.screen_morph.is_settled()
             || !self.pill_morph.is_settled()
-            || !self.tool_morph.is_settled()
+            || !self.shelf_morph.is_settled()
+            || !self.shelf_height_spring.is_settled()
+            || !self.drop_hover_spring.is_settled()
+            || !self.ceiling_stick.is_settled()
+            || self.snap_pos.is_some()
             || !self.hover_controls_spring.is_settled()
             || self.water_physics.is_high_activity()
             || self.volume_hud_secs > 0.01
             || self.media.is_playing
             || self.audio_peak_smooth > 0.02
             || self.pending_single_click_secs.is_some()
+            || self.is_drop_hover
             || self.current_tint.distance_sq(target_tint) > 0.00002
     }
 
@@ -200,7 +254,11 @@ impl AppState {
             self.media.artist.trim().is_empty(),
             self.media.app_name.trim().is_empty(),
         ) {
-            (false, false) => format!("{} • {}", self.media.artist.trim(), self.media.app_name.trim()),
+            (false, false) => format!(
+                "{} • {}",
+                self.media.artist.trim(),
+                self.media.app_name.trim()
+            ),
             (false, true) => self.media.artist.trim().to_string(),
             (true, false) => self.media.app_name.trim().to_string(),
             (true, true) => "Mở YouTube / Spotify bất kỳ".to_string(),

@@ -13,7 +13,10 @@ pub enum IconId {
     VolumeHigh,
     VolumeMuted,
     MusicNote,
-    CodeScan,
+    File,
+    Folder,
+    Close,
+    Trash,
 }
 
 /// Media content rendered directly inside the undulating liquid water membrane.
@@ -31,6 +34,8 @@ pub struct DropletParams {
     pub screen_morph: f32,
     /// `0.0` = round water orb, `1.0` = horizontal Dynamic Island liquid pill.
     pub pill_morph: f32,
+    /// `0.0` = floating pill, `1.0` = flush ceiling meniscus adhesion.
+    pub ceiling_stick: f32,
     pub lean: Point,
     pub slosh_energy: f32,
     pub wave_phase: f32,

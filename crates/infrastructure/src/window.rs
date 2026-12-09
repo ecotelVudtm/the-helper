@@ -4,11 +4,11 @@ use std::time::Instant;
 
 use helper_application::actions::{AppEffect, AppInput, TrayAction};
 use helper_application::ports::{
-    AudioControlPort, ConfigStorePort, DisplayPort, MediaSessionPort,
+    AudioControlPort, ConfigStorePort, DisplayPort, FileShelfStorePort, MediaSessionPort,
 };
 use helper_application::reducer::reduce;
 use helper_application::state::AppState;
-use helper_domain::bot::{BotMode, MediaPlaybackInfo, PlacementZone, SystemStatus};
+use helper_domain::bot::{BotMode, MediaPlaybackInfo, PlacementZone, ShelfFileItem, SystemStatus};
 use helper_domain::geometry::{Point, Rect, VirtualPoint};
 use helper_ui_components::BotRootView;
 use helper_ui_core::component::{Component, EventCtx, PaintCtx, UiEvent};
@@ -16,6 +16,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Threading::INFINITE;
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_SINGLETHREADED};
 use windows::Win32::UI::HiDpi::{
@@ -37,6 +38,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::audio::{WasapiAudioAdapter, WM_APP_AUDIO_UPDATE, WM_APP_SYSTEM_STATUS};
 use crate::config_store::JsonConfigStore;
 use crate::display::{monitor_from_point, Win32DisplayAdapter};
+use crate::drag_drop::{
+    self, DropTargetRegistration, WM_APP_DROP_HOVER, WM_APP_FILES_DROPPED,
+};
 use crate::media::{SmtcMediaAdapter, ThumbnailBitmap, WM_APP_MEDIA_UPDATE};
 use crate::renderer::GpuRenderer;
 use crate::tray::{self, SystemTray, WM_APP_TRAY};
@@ -51,12 +55,14 @@ struct HostRuntime {
     renderer: GpuRenderer,
     media: SmtcMediaAdapter,
     audio: WasapiAudioAdapter,
+    drop_target: DropTargetRegistration,
     _tray: SystemTray,
     needs_redraw: bool,
     tracking_leave: bool,
     last_tick: Instant,
     trimmed_since_idle: bool,
     pending_menu: bool,
+    pending_drag_out: Option<String>,
     last_down_local: Option<Point>,
     pointer_down_on_control: bool,
 }
@@ -79,9 +85,10 @@ pub fn run_app() -> Result<(), String> {
     init_platform()?;
     let config_store = JsonConfigStore::new();
     let config = config_store.load();
+    let initial_shelf = config_store.load_shelf();
     let display = Win32DisplayAdapter;
     let monitors = display.monitors();
-    let state = AppState::new(config, monitors);
+    let state = AppState::with_shelf(config, monitors, initial_shelf);
     let size_px = state.current_physical_size();
 
     let hwnd = create_overlay_window(state.window_pos, size_px, true)?;
@@ -95,6 +102,7 @@ pub fn run_app() -> Result<(), String> {
 
     let media = SmtcMediaAdapter::start(hwnd);
     let audio = WasapiAudioAdapter::start(hwnd);
+    let drop_target = DropTargetRegistration::register(hwnd);
     let tray = SystemTray::create(hwnd);
 
     let runtime = Box::new(HostRuntime {
@@ -105,12 +113,14 @@ pub fn run_app() -> Result<(), String> {
         renderer,
         media,
         audio,
+        drop_target,
         _tray: tray,
         needs_redraw: true,
         tracking_leave: false,
         last_tick: Instant::now(),
         trimmed_since_idle: false,
         pending_menu: false,
+        pending_drag_out: None,
         last_down_local: None,
         pointer_down_on_control: false,
     });
@@ -147,8 +157,8 @@ pub fn run_app() -> Result<(), String> {
     Ok(())
 }
 
-/// Automated smoke test verifying Win32 + DirectComposition + D3D11 + D2D1 + DirectWrite
-/// across `Droplet`, `TopPill` (Idle + Media + Volume HUD), and `ExpandedIsland` modes.
+/// Automated smoke test verifying Win32 + OLE DragDrop + DirectComposition + D3D11 + D2D1 + DirectWrite
+/// across `Droplet`, `TopPill`, `ExpandedIsland`, and `FileShelf` modes.
 pub fn run_self_test() -> Result<(), String> {
     init_platform()?;
     let display = Win32DisplayAdapter;
@@ -157,6 +167,7 @@ pub fn run_self_test() -> Result<(), String> {
     let size_px = state.current_physical_size();
 
     let hwnd = create_overlay_window(state.window_pos, size_px, false)?;
+    let _drop_reg = DropTargetRegistration::register(hwnd);
     let mut renderer = GpuRenderer::new(
         hwnd,
         size_px.0 as u32,
@@ -203,7 +214,6 @@ pub fn run_self_test() -> Result<(), String> {
         .map_err(|e| format!("Self-test TopPill resize failed: {e}"))?;
     paint_frame_with(&mut renderer, &state, None)?;
 
-    // Volume HUD overlay frame
     let _ = reduce(&mut state, AppInput::MouseWheel(1.0));
     paint_frame_with(&mut renderer, &state, None)?;
 
@@ -228,8 +238,17 @@ pub fn run_self_test() -> Result<(), String> {
         .map_err(|e| format!("Self-test ExpandedIsland resize failed: {e}"))?;
     paint_frame_with(&mut renderer, &state, None)?;
 
-    // 4. Collapse back then single-click open ToolDock
+    // 4. Collapse back then open FileShelf (empty + populated)
     let _ = reduce(&mut state, AppInput::DoubleClick);
+    let _ = reduce(
+        &mut state,
+        AppInput::FilesDropped(vec![ShelfFileItem {
+            path: "C:\\SelfTest\\sample.pdf".into(),
+            file_name: "sample.pdf".into(),
+            size_bytes: 2048,
+            is_dir: false,
+        }]),
+    );
     let _ = reduce(&mut state, AppInput::EmptyAreaClicked);
     for _ in 0..50 {
         let _ = reduce(
@@ -240,16 +259,17 @@ pub fn run_self_test() -> Result<(), String> {
             },
         );
     }
-    let dock_px = state.current_physical_size();
+    let shelf_px = state.current_physical_size();
     renderer
         .resize(
-            dock_px.0 as u32,
-            dock_px.1 as u32,
+            shelf_px.0 as u32,
+            shelf_px.1 as u32,
             state.active_monitor.dpi,
         )
-        .map_err(|e| format!("Self-test ToolDock resize failed: {e}"))?;
+        .map_err(|e| format!("Self-test FileShelf resize failed: {e}"))?;
     paint_frame_with(&mut renderer, &state, None)?;
 
+    drop(_drop_reg);
     unsafe {
         let _ = DestroyWindow(hwnd);
     }
@@ -259,6 +279,7 @@ pub fn run_self_test() -> Result<(), String> {
 fn init_platform() -> Result<(), String> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = OleInitialize(None);
         let _ = RoInitialize(RO_INIT_SINGLETHREADED);
     }
     Ok(())
@@ -317,6 +338,21 @@ fn run_event_loop() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+
+        // Launch OLE DoDragDrop completely OUTSIDE any RefCell borrow!
+        let drag_out = with_ctx(|rt| {
+            rt.pending_drag_out
+                .take()
+                .map(|p| (p, rt.drop_target.dragging_out_flag()))
+        })
+        .flatten();
+        if let Some((path, flag)) = drag_out {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            let _ = drag_drop::start_file_drag_out(&path, &flag);
+            continue;
         }
 
         let should_open_menu = with_ctx(|rt| {
@@ -462,6 +498,12 @@ fn apply_effects(rt: &mut HostRuntime, effects: Vec<AppEffect>) {
             AppEffect::SaveConfig(cfg) => {
                 let _ = rt.config_store.save(&cfg);
             }
+            AppEffect::SaveShelf(items) => {
+                let _ = rt.config_store.save_shelf(&items);
+            }
+            AppEffect::BeginFileDragOut(path) => {
+                rt.pending_drag_out = Some(path);
+            }
             AppEffect::RequestRedraw => {
                 rt.needs_redraw = true;
             }
@@ -559,7 +601,6 @@ unsafe extern "system" fn wnd_proc(
             let _ = SetCapture(hwnd);
             with_ctx(|rt| {
                 rt.last_tick = Instant::now();
-                // Always preserve down point so WM_LBUTTONUP can complete button clicks!
                 rt.last_down_local = Some(local);
 
                 let mut view = BotRootView::from_state(&rt.state);
@@ -581,8 +622,6 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_LBUTTONUP => {
             let (local, screen) = pointer_coords(hwnd, lparam);
-            // CRITICAL: dispatch click BEFORE ReleaseCapture(), because ReleaseCapture() synchronously
-            // fires WM_CAPTURECHANGED which clears `last_down_local`!
             with_ctx(|rt| {
                 let down_pt = rt.last_down_local.take();
                 let had_down_pt = down_pt.is_some();
@@ -631,7 +670,6 @@ unsafe extern "system" fn wnd_proc(
                 rt.last_down_local = None;
                 rt.pointer_down_on_control = false;
 
-                // Never double-click collapse if clicking directly on a control button or slider.
                 let mut view = BotRootView::from_state(&rt.state);
                 let bounds = Rect::from_size(rt.state.current_logical_size());
                 let on_control =
@@ -705,6 +743,18 @@ unsafe extern "system" fn wnd_proc(
             with_ctx(|rt| {
                 let sys = rt.audio.current_system_status();
                 let eff = reduce(&mut rt.state, AppInput::SystemStatusChanged(sys));
+                apply_effects(rt, eff);
+            });
+            LRESULT(0)
+        }
+        WM_APP_DROP_HOVER => {
+            dispatch_input(AppInput::DropHoverChanged(wparam.0 != 0));
+            LRESULT(0)
+        }
+        WM_APP_FILES_DROPPED => {
+            with_ctx(|rt| {
+                let items = rt.drop_target.take_dropped_items();
+                let eff = reduce(&mut rt.state, AppInput::FilesDropped(items));
                 apply_effects(rt, eff);
             });
             LRESULT(0)

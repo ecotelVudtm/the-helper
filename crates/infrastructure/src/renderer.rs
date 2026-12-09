@@ -39,7 +39,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
+    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
@@ -392,42 +393,49 @@ impl<'a> D2dCanvas<'a> {
             let _ = fmt.SetTextAlignment(align);
             let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            if let Ok(ellipsis) = self.dwrite.CreateEllipsisTrimmingSign(&fmt) {
+                let trimming = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
+                let _ = fmt.SetTrimming(&trimming, Some(&ellipsis));
+            }
             Some(fmt)
         }
     }
 
-    fn build_droplet_geometry(
-        &self,
-        rect: Rect,
-        screen_morph: f32,
-        pill_morph: f32,
-        lean: Point,
-        slosh_energy: f32,
-        wave_phase: f32,
-    ) -> Option<ID2D1PathGeometry> {
+    fn build_droplet_geometry(&self, params: &DropletParams) -> Option<ID2D1PathGeometry> {
+        let rect = params.rect;
+        let screen_morph = params.screen_morph;
+        let pill_morph = params.pill_morph;
+        let ceiling_stick = params.ceiling_stick;
+        let lean = params.lean;
+        let slosh_energy = params.slosh_energy;
+        let wave_phase = params.wave_phase;
         unsafe {
             let geom = self.d2d_factory.CreatePathGeometry().ok()?;
             let sink: ID2D1GeometrySink = geom.Open().ok()?;
             sink.SetFillMode(D2D1_FILL_MODE_WINDING);
 
-            // Organic 40-segment Catmull-Rom liquid contour across ALL modes (Droplet, TopPill, ExpandedIsland, ToolDock)
+            // Organic 40-segment Catmull-Rom liquid contour across ALL modes
             const N: usize = 40;
             let cx = rect.x + rect.width * 0.5;
             let cy = rect.y + rect.height * 0.5;
 
             let compact_orb_r = rect.width.min(rect.height) * 0.31;
             let pad = 8.5_f32;
-            let target_rx = (rect.width * 0.5 - pad).max(compact_orb_r);
+            let stick =
+                ceiling_stick.clamp(0.0, 1.0) * pill_morph.clamp(0.0, 1.0) * (1.0 - screen_morph.clamp(0.0, 1.0));
+            let target_rx = (rect.width * 0.5 - pad - 14.0 * stick).max(compact_orb_r);
             let target_ry = (rect.height * 0.5 - pad).max(compact_orb_r);
 
             let size_blend = screen_morph.max(pill_morph).clamp(0.0, 1.0);
             let rx = compact_orb_r * (1.0 - size_blend) + target_rx * size_blend;
             let ry = compact_orb_r * (1.0 - size_blend) + target_ry * size_blend;
 
-            // Smooth superellipse exponent: 2.0 (orb) -> 4.4 (plump pill) -> 6.2 (sleek rounded panel)
             let super_exp =
                 2.0 + 2.4 * pill_morph * (1.0 - screen_morph) + 4.2 * screen_morph;
-            // Subtle belly-swell curve (reduced so morph never exceeds canvas padding)
             let belly_swell = (screen_morph * std::f32::consts::PI).sin().max(0.0) * 0.06;
 
             let base_amp = (0.026 * (1.0 - size_blend) + 0.007 * size_blend)
@@ -442,8 +450,9 @@ impl<'a> D2dCanvas<'a> {
 
             let min_x = rect.x + 3.0;
             let max_x = rect.right() - 3.0;
-            let min_y = rect.y + 3.0;
+            let min_y = rect.y + 3.0 * (1.0 - stick) + 0.5 * stick;
             let max_y = rect.bottom() - 3.0;
+            let top_knee = 5.0 * (1.0 - stick) + 1.5 * stick;
 
             let mut pts = [D2D_POINT_2F::default(); N];
             for (i, pt) in pts.iter_mut().enumerate() {
@@ -451,17 +460,24 @@ impl<'a> D2dCanvas<'a> {
                 let ux = theta.cos();
                 let uy = theta.sin();
 
-                // Superellipse unit radius
                 let denom = (ux.abs().powf(super_exp) + uy.abs().powf(super_exp))
                     .max(0.0001)
                     .powf(1.0 / super_exp);
-                let sx = (ux / denom) * rx;
-                let sy = (uy / denom) * ry;
+                let mut sx = (ux / denom) * rx;
+                let mut sy = (uy / denom) * ry;
 
-                // Continuous organic water surface waves
-                let wave = 0.55 * (2.0 * theta + wave_phase).sin()
+                // Flared ceiling adhesion meniscus: top surface pulls flush up & widens horizontally
+                let top_t = if uy < 0.0 { (-uy).clamp(0.0, 1.0) } else { 0.0 };
+                if stick > 0.001 && top_t > 0.0 {
+                    let flare = 1.0 + 0.145 * stick * top_t.powf(1.45);
+                    sx *= flare;
+                    sy -= 8.5 * stick * top_t.powf(0.65);
+                }
+
+                let mut wave = 0.55 * (2.0 * theta + wave_phase).sin()
                     + 0.30 * (3.0 * theta - 1.35 * wave_phase).sin()
                     + 0.15 * (4.0 * theta + 0.8 * wave_phase).cos();
+                wave *= 1.0 - 0.85 * stick * top_t;
 
                 let swell_factor = if uy > 0.0 {
                     1.0 + belly_swell * uy
@@ -482,7 +498,7 @@ impl<'a> D2dCanvas<'a> {
                 let raw_x = cx + sx * wave_scale + lean_shift_x;
                 let raw_y = cy + sy * wave_scale + lean_shift_y;
                 pt.x = soft_clamp(raw_x, min_x, max_x, 5.0);
-                pt.y = soft_clamp(raw_y, min_y, max_y, 5.0);
+                pt.y = soft_clamp(raw_y, min_y, max_y, if uy < 0.0 { top_knee } else { 5.0 });
             }
 
             add_closed_catmull_rom(&sink, &pts);
@@ -611,14 +627,7 @@ impl<'a> D2dCanvas<'a> {
 
 impl<'a> RenderCanvas for D2dCanvas<'a> {
     fn draw_droplet_glass(&mut self, params: &DropletParams) {
-        let Some(geom) = self.build_droplet_geometry(
-            params.rect,
-            params.screen_morph,
-            params.pill_morph,
-            params.lean,
-            params.slosh_energy,
-            params.wave_phase,
-        ) else {
+        let Some(geom) = self.build_droplet_geometry(params) else {
             return;
         };
         unsafe {
@@ -1076,52 +1085,121 @@ impl<'a> RenderCanvas for D2dCanvas<'a> {
                         ss_ref,
                     );
                 }
-                IconId::CodeScan => {
-                    let ym = rect.y + rect.height * 0.50;
-                    let yt = rect.y + rect.height * 0.28;
-                    let yb = rect.y + rect.height * 0.72;
-                    let lx_tip = rect.x + rect.width * 0.16;
-                    let lx_arm = rect.x + rect.width * 0.34;
-                    let rx_tip = rect.x + rect.width * 0.84;
-                    let rx_arm = rect.x + rect.width * 0.66;
-                    // `<`
+                IconId::File => {
+                    let x0 = rect.x + rect.width * 0.24;
+                    let x1 = rect.x + rect.width * 0.76;
+                    let y0 = rect.y + rect.height * 0.16;
+                    let y1 = rect.y + rect.height * 0.84;
+                    let fold = rect.width * 0.20;
+                    if let Ok(geom) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = geom.Open() {
+                            sink.BeginFigure(
+                                D2D_POINT_2F { x: x0, y: y0 },
+                                D2D1_FIGURE_BEGIN_HOLLOW,
+                            );
+                            sink.AddLine(D2D_POINT_2F { x: x1 - fold, y: y0 });
+                            sink.AddLine(D2D_POINT_2F { x: x1, y: y0 + fold });
+                            sink.AddLine(D2D_POINT_2F { x: x1, y: y1 });
+                            sink.AddLine(D2D_POINT_2F { x: x0, y: y1 });
+                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                            let _ = sink.Close();
+                            self.d2d_ctx.DrawGeometry(&geom, &brush, 1.6, ss_ref);
+                        }
+                    }
                     self.d2d_ctx.DrawLine(
-                        D2D_POINT_2F { x: lx_arm, y: yt },
-                        D2D_POINT_2F { x: lx_tip, y: ym },
+                        D2D_POINT_2F { x: x1 - fold, y: y0 },
+                        D2D_POINT_2F { x: x1 - fold, y: y0 + fold },
                         &brush,
-                        1.8,
+                        1.4,
                         ss_ref,
                     );
                     self.d2d_ctx.DrawLine(
-                        D2D_POINT_2F { x: lx_tip, y: ym },
-                        D2D_POINT_2F { x: lx_arm, y: yb },
+                        D2D_POINT_2F { x: x1 - fold, y: y0 + fold },
+                        D2D_POINT_2F { x: x1, y: y0 + fold },
                         &brush,
-                        1.8,
+                        1.4,
                         ss_ref,
                     );
-                    // `/`
+                }
+                IconId::Folder => {
+                    let x0 = rect.x + rect.width * 0.14;
+                    let x1 = rect.x + rect.width * 0.86;
+                    let y0 = rect.y + rect.height * 0.22;
+                    let y1 = rect.y + rect.height * 0.80;
+                    let y_body = rect.y + rect.height * 0.34;
+                    let x_tab = rect.x + rect.width * 0.44;
+                    if let Ok(geom) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = geom.Open() {
+                            sink.BeginFigure(
+                                D2D_POINT_2F { x: x0, y: y0 },
+                                D2D1_FIGURE_BEGIN_HOLLOW,
+                            );
+                            sink.AddLine(D2D_POINT_2F { x: x_tab, y: y0 });
+                            sink.AddLine(D2D_POINT_2F { x: x_tab + rect.width * 0.08, y: y_body });
+                            sink.AddLine(D2D_POINT_2F { x: x1, y: y_body });
+                            sink.AddLine(D2D_POINT_2F { x: x1, y: y1 });
+                            sink.AddLine(D2D_POINT_2F { x: x0, y: y1 });
+                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                            let _ = sink.Close();
+                            self.d2d_ctx.DrawGeometry(&geom, &brush, 1.6, ss_ref);
+                        }
+                    }
+                }
+                IconId::Close => {
+                    let x0 = rect.x + rect.width * 0.28;
+                    let x1 = rect.x + rect.width * 0.72;
+                    let y0 = rect.y + rect.height * 0.28;
+                    let y1 = rect.y + rect.height * 0.72;
                     self.d2d_ctx.DrawLine(
-                        D2D_POINT_2F { x: rect.x + rect.width * 0.56, y: yt - 1.0 },
-                        D2D_POINT_2F { x: rect.x + rect.width * 0.44, y: yb + 1.0 },
+                        D2D_POINT_2F { x: x0, y: y0 },
+                        D2D_POINT_2F { x: x1, y: y1 },
+                        &brush,
+                        1.7,
+                        ss_ref,
+                    );
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: x1, y: y0 },
+                        D2D_POINT_2F { x: x0, y: y1 },
+                        &brush,
+                        1.7,
+                        ss_ref,
+                    );
+                }
+                IconId::Trash => {
+                    let x0 = rect.x + rect.width * 0.26;
+                    let x1 = rect.x + rect.width * 0.74;
+                    let y_lid = rect.y + rect.height * 0.28;
+                    let y_bot = rect.y + rect.height * 0.80;
+                    // Lid + handle
+                    self.d2d_ctx.DrawLine(
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.20, y: y_lid },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.80, y: y_lid },
                         &brush,
                         1.6,
                         ss_ref,
                     );
-                    // `>`
                     self.d2d_ctx.DrawLine(
-                        D2D_POINT_2F { x: rx_arm, y: yt },
-                        D2D_POINT_2F { x: rx_tip, y: ym },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.40, y: rect.y + rect.height * 0.18 },
+                        D2D_POINT_2F { x: rect.x + rect.width * 0.60, y: rect.y + rect.height * 0.18 },
                         &brush,
-                        1.8,
+                        1.6,
                         ss_ref,
                     );
-                    self.d2d_ctx.DrawLine(
-                        D2D_POINT_2F { x: rx_tip, y: ym },
-                        D2D_POINT_2F { x: rx_arm, y: yb },
-                        &brush,
-                        1.8,
-                        ss_ref,
-                    );
+                    // Bin outline
+                    if let Ok(geom) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = geom.Open() {
+                            sink.BeginFigure(
+                                D2D_POINT_2F { x: x0, y: y_lid },
+                                D2D1_FIGURE_BEGIN_HOLLOW,
+                            );
+                            sink.AddLine(D2D_POINT_2F { x: x0 + 1.5, y: y_bot });
+                            sink.AddLine(D2D_POINT_2F { x: x1 - 1.5, y: y_bot });
+                            sink.AddLine(D2D_POINT_2F { x: x1, y: y_lid });
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                            let _ = sink.Close();
+                            self.d2d_ctx.DrawGeometry(&geom, &brush, 1.5, ss_ref);
+                        }
+                    }
                 }
             }
         }

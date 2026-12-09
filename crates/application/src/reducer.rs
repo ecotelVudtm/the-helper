@@ -1,5 +1,6 @@
-use helper_domain::bot::{BotMode, DropletEmotion, PlacementZone, ToolId};
+use helper_domain::bot::{BotMode, DropletEmotion, PlacementZone};
 use helper_domain::geometry::{Point, Size, VirtualPoint};
+use helper_domain::physics::Spring1D;
 use helper_domain::placement::{
     clamp_window_to_monitor, default_droplet_position, detect_placement_zone, position_for_anchor,
     resolve_monitor, snap_top_pill_position,
@@ -9,9 +10,12 @@ use crate::actions::{AppEffect, AppInput, TrayAction, UiAction};
 use crate::state::{AppState, DragState};
 
 const DRAG_ARM_THRESHOLD_PX: i32 = 4;
+const FILE_DRAG_THRESHOLD_PX: i32 = 5;
 const MIN_ISLAND_SIZE: Size = Size::new(340.0, 195.0);
 const MAX_ISLAND_SIZE: Size = Size::new(560.0, 320.0);
 const VOLUME_HUD_DURATION_SECS: f32 = 1.8;
+const MAX_SHELF_ITEMS: usize = 50;
+const VISIBLE_SHELF_ROWS: usize = 5;
 
 /// Pure state transition reducer. Never mutates user browser windows.
 pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
@@ -26,7 +30,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 state.water_physics.apply_hover_ripple();
                 refresh_emotion(state);
                 effects.push(AppEffect::RequestRedraw);
-            } else if state.mode == BotMode::Droplet && matches!(state.drag, DragState::Idle) {
+            } else if matches!(state.mode, BotMode::Droplet | BotMode::FileShelf)
+                && matches!(state.drag, DragState::Idle)
+            {
                 effects.push(AppEffect::RequestRedraw);
             }
 
@@ -57,6 +63,19 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 }
                 DragState::Dragging { .. } => {
                     apply_drag_move(state, screen, &mut effects);
+                }
+                DragState::ArmedFileDrag {
+                    index,
+                    start_screen,
+                } => {
+                    let dx = (screen.x - start_screen.x).abs();
+                    let dy = (screen.y - start_screen.y).abs();
+                    if dx >= FILE_DRAG_THRESHOLD_PX || dy >= FILE_DRAG_THRESHOLD_PX {
+                        state.drag = DragState::Idle;
+                        if let Some(item) = state.shelf_files.get(index) {
+                            effects.push(AppEffect::BeginFileDragOut(item.path.clone()));
+                        }
+                    }
                 }
                 DragState::Resizing {
                     start_screen,
@@ -108,7 +127,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 BotMode::Droplet | BotMode::TopPill => {
                     expand_to_island(state, &mut effects);
                 }
-                BotMode::ExpandedIsland | BotMode::ToolDock => {
+                BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
                 }
             }
@@ -118,22 +137,34 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 state.pending_single_click_secs = Some(0.22);
                 effects.push(AppEffect::RequestRedraw);
             }
-            BotMode::ToolDock => {
+            BotMode::FileShelf => {
                 collapse_to_compact(state, &mut effects);
             }
             BotMode::ExpandedIsland => {}
         },
         AppInput::MouseWheel(notches) => {
-            let delta = (notches * 0.04).clamp(-0.20, 0.20);
-            if delta.abs() > 0.001 {
-                state.audio.volume = (state.audio.volume + delta).clamp(0.0, 1.0);
-                if delta > 0.0 {
-                    state.audio.muted = false;
+            if state.mode == BotMode::FileShelf {
+                let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                if max_scroll > 0 {
+                    if notches < 0.0 {
+                        state.shelf_scroll_offset = (state.shelf_scroll_offset + 1).min(max_scroll);
+                    } else if notches > 0.0 {
+                        state.shelf_scroll_offset = state.shelf_scroll_offset.saturating_sub(1);
+                    }
+                    effects.push(AppEffect::RequestRedraw);
                 }
-                state.volume_hud_secs = VOLUME_HUD_DURATION_SECS;
-                state.water_physics.apply_hover_ripple();
-                effects.push(AppEffect::AdjustSystemVolume(delta));
-                effects.push(AppEffect::RequestRedraw);
+            } else {
+                let delta = (notches * 0.04).clamp(-0.20, 0.20);
+                if delta.abs() > 0.001 {
+                    state.audio.volume = (state.audio.volume + delta).clamp(0.0, 1.0);
+                    if delta > 0.0 {
+                        state.audio.muted = false;
+                    }
+                    state.volume_hud_secs = VOLUME_HUD_DURATION_SECS;
+                    state.water_physics.apply_hover_ripple();
+                    effects.push(AppEffect::AdjustSystemVolume(delta));
+                    effects.push(AppEffect::RequestRedraw);
+                }
             }
         }
         AppInput::Tick {
@@ -173,7 +204,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 let next = remaining - dt;
                 if next <= 0.0 {
                     state.pending_single_click_secs = None;
-                    open_tool_dock(state, &mut effects);
+                    open_file_shelf(state, &mut effects);
                 } else {
                     state.pending_single_click_secs = Some(next);
                 }
@@ -195,20 +226,34 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 }
             }
             let target_scale_y = match state.emotion {
-                DropletEmotion::Hover => 1.07,
+                DropletEmotion::Hover | DropletEmotion::DropHover => 1.08,
                 DropletEmotion::Dragging => 0.82,
                 _ => 1.0,
             };
             state.water_physics.set_eye_scale_y_target(target_scale_y);
 
+            state.ceiling_stick.target =
+                if state.mode == BotMode::TopPill && state.placement == PlacementZone::TopDock {
+                    let dist_dip = ((state.window_pos.y - state.active_monitor.work_area.top) as f32
+                        / state.active_monitor.scale_factor())
+                    .max(0.0);
+                    (1.0 - dist_dip / 28.0).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+
             let old_size = state.current_physical_size();
             let screen_changed = state.screen_morph.step(dt);
             let pill_changed = state.pill_morph.step(dt);
-            let tool_changed = state.tool_morph.step(dt);
+            let shelf_changed = state.shelf_morph.step(dt);
+            let shelf_h_changed = state.shelf_height_spring.step(dt);
+            let drop_hover_changed = state.drop_hover_spring.step(dt);
+            let stick_changed = state.ceiling_stick.step(dt);
             let hover_changed = state.hover_controls_spring.step(dt);
             state.water_physics.step(dt);
 
-            if screen_changed || pill_changed || tool_changed {
+            let mut need_rect_apply = false;
+            if screen_changed || pill_changed || shelf_changed || shelf_h_changed || drop_hover_changed {
                 let new_size = state.current_physical_size();
                 if new_size != old_size {
                     if let DragState::Dragging {
@@ -230,6 +275,14 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                             &state.active_monitor,
                         );
                         state.anchor_center = window_center(state);
+                    } else if let Some((ref mut sx, ref mut sy)) = state.snap_pos {
+                        let target = snap_top_pill_position(
+                            state.anchor_center.x,
+                            new_size,
+                            &state.active_monitor,
+                        );
+                        sx.target = target.x as f32;
+                        sy.target = target.y as f32;
                     } else if !state.is_dragging() {
                         state.window_pos = position_for_anchor(
                             state.anchor_center,
@@ -238,14 +291,54 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                             state.placement,
                         );
                     }
-                    effects.push(AppEffect::ApplyWindowRect {
-                        pos: state.window_pos,
-                        size_px: new_size,
-                    });
+                    need_rect_apply = true;
                 }
             }
 
-            if screen_changed || pill_changed || tool_changed || hover_changed || state.visible {
+            if let Some((mut sx, mut sy)) = state.snap_pos.take() {
+                let _ = sx.step(dt);
+                let _ = sy.step(dt);
+                let cur_size = state.current_physical_size();
+                let candidate = VirtualPoint::new(
+                    sx.current.round() as i32,
+                    sy.current.round() as i32,
+                );
+                state.window_pos =
+                    clamp_window_to_monitor(candidate, cur_size, &state.active_monitor);
+                state.anchor_center = window_center(state);
+                need_rect_apply = true;
+                if sx.is_settled() && sy.is_settled() {
+                    let exact = VirtualPoint::new(
+                        sx.target.round() as i32,
+                        sy.target.round() as i32,
+                    );
+                    state.window_pos =
+                        clamp_window_to_monitor(exact, cur_size, &state.active_monitor);
+                    state.anchor_center = window_center(state);
+                    state.config.position = Some(state.window_pos);
+                    effects.push(AppEffect::SaveConfig(state.config.clone()));
+                } else {
+                    state.snap_pos = Some((sx, sy));
+                }
+            }
+
+            if need_rect_apply {
+                effects.push(AppEffect::ApplyWindowRect {
+                    pos: state.window_pos,
+                    size_px: state.current_physical_size(),
+                });
+            }
+
+            if screen_changed
+                || pill_changed
+                || shelf_changed
+                || shelf_h_changed
+                || drop_hover_changed
+                || stick_changed
+                || hover_changed
+                || need_rect_apply
+                || state.visible
+            {
                 effects.push(AppEffect::RequestRedraw);
             }
         }
@@ -310,26 +403,80 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             state.system = sys;
             effects.push(AppEffect::RequestRedraw);
         }
+        AppInput::DropHoverChanged(hovering) => {
+            if state.is_drop_hover != hovering {
+                state.is_drop_hover = hovering;
+                state.drop_hover_spring.target = if hovering { 1.0 } else { 0.0 };
+                if hovering {
+                    state.water_physics.apply_hover_ripple();
+                }
+                refresh_emotion(state);
+                effects.push(AppEffect::RequestRedraw);
+            }
+        }
+        AppInput::FilesDropped(items) => {
+            state.is_drop_hover = false;
+            state.drop_hover_spring.target = 0.0;
+            if !items.is_empty() {
+                for incoming in items.into_iter().rev() {
+                    let key = incoming.path.to_ascii_lowercase();
+                    state
+                        .shelf_files
+                        .retain(|existing| existing.path.to_ascii_lowercase() != key);
+                    state.shelf_files.insert(0, incoming);
+                }
+                if state.shelf_files.len() > MAX_SHELF_ITEMS {
+                    state.shelf_files.truncate(MAX_SHELF_ITEMS);
+                }
+                state.shelf_scroll_offset = 0;
+                state.shelf_height_spring.target = state.target_shelf_height();
+                open_file_shelf(state, &mut effects);
+                effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
+                effects.push(AppEffect::RequestRedraw);
+            }
+        }
         AppInput::Ui(action) => match action {
             UiAction::ToggleExpandedIsland => match state.mode {
                 BotMode::Droplet | BotMode::TopPill => {
                     expand_to_island(state, &mut effects);
                 }
-                BotMode::ExpandedIsland | BotMode::ToolDock => {
+                BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
                 }
             },
             UiAction::CollapseToCompact => {
                 collapse_to_compact(state, &mut effects);
             }
-            UiAction::LaunchTool(tool) => {
-                match tool {
-                    ToolId::HtmlScanner => {
-                        state.tool_status_message =
-                            Some("Quét HTML web — sẵn sàng kích hoạt".to_string());
-                    }
+            UiAction::ArmFileDrag { index, local } => {
+                if index < state.shelf_files.len() {
+                    let scale = state.active_monitor.scale_factor();
+                    let start_screen = VirtualPoint::new(
+                        state.window_pos.x + (local.x * scale).round() as i32,
+                        state.window_pos.y + (local.y * scale).round() as i32,
+                    );
+                    state.drag = DragState::ArmedFileDrag {
+                        index,
+                        start_screen,
+                    };
                 }
-                state.water_physics.apply_hover_ripple();
+            }
+            UiAction::RemoveShelfFile(idx) => {
+                if idx < state.shelf_files.len() {
+                    state.shelf_files.remove(idx);
+                    let max_scroll = state.shelf_files.len().saturating_sub(VISIBLE_SHELF_ROWS);
+                    state.shelf_scroll_offset = state.shelf_scroll_offset.min(max_scroll);
+                    state.shelf_height_spring.target = state.target_shelf_height();
+                    refresh_emotion(state);
+                    effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
+                    effects.push(AppEffect::RequestRedraw);
+                }
+            }
+            UiAction::ClearShelf => {
+                state.shelf_files.clear();
+                state.shelf_scroll_offset = 0;
+                state.shelf_height_spring.target = state.target_shelf_height();
+                refresh_emotion(state);
+                effects.push(AppEffect::SaveShelf(Vec::new()));
                 effects.push(AppEffect::RequestRedraw);
             }
             UiAction::TogglePlayPause => {
@@ -389,7 +536,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 BotMode::Droplet | BotMode::TopPill => {
                     expand_to_island(state, &mut effects);
                 }
-                BotMode::ExpandedIsland | BotMode::ToolDock => {
+                BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
                 }
             },
@@ -422,6 +569,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             }
             TrayAction::Quit => {
                 effects.push(AppEffect::SaveConfig(state.config.clone()));
+                effects.push(AppEffect::SaveShelf(state.shelf_files.clone()));
                 effects.push(AppEffect::ExitApp);
             }
         },
@@ -432,6 +580,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
 
 fn apply_drag_move(state: &mut AppState, screen: VirtualPoint, effects: &mut Vec<AppEffect>) {
     state.pending_single_click_secs = None;
+    state.snap_pos = None;
     let size_px = state.current_physical_size();
     let (raw_vx, raw_vy, active_ratio) = if let DragState::Dragging {
         grab_ratio,
@@ -461,7 +610,7 @@ fn apply_drag_move(state: &mut AppState, screen: VirtualPoint, effects: &mut Vec
     state.window_pos = clamp_window_to_monitor(candidate_pos, size_px, &state.active_monitor);
     state.anchor_center = window_center(state);
 
-    if !matches!(state.mode, BotMode::ExpandedIsland | BotMode::ToolDock) {
+    if !matches!(state.mode, BotMode::ExpandedIsland | BotMode::FileShelf) {
         let new_zone =
             detect_placement_zone(state.window_pos, &state.active_monitor, state.placement);
         if new_zone != state.placement {
@@ -503,16 +652,29 @@ fn finish_drag(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     if was_dragging_or_resizing {
         if state.mode == BotMode::TopPill && state.placement == PlacementZone::TopDock {
             let size_px = state.current_physical_size();
-            state.window_pos =
+            let target =
                 snap_top_pill_position(state.anchor_center.x, size_px, &state.active_monitor);
-            state.anchor_center = window_center(state);
-            effects.push(AppEffect::ApplyWindowRect {
-                pos: state.window_pos,
-                size_px,
-            });
-        } else {
-            state.anchor_center = window_center(state);
+            if (target.x - state.window_pos.x).abs() > 1
+                || (target.y - state.window_pos.y).abs() > 1
+            {
+                state.snap_pos = Some((
+                    Spring1D {
+                        current: state.window_pos.x as f32,
+                        target: target.x as f32,
+                        stiffness: 11.0,
+                    },
+                    Spring1D {
+                        current: state.window_pos.y as f32,
+                        target: target.y as f32,
+                        stiffness: 11.0,
+                    },
+                ));
+                effects.push(AppEffect::RequestRedraw);
+                return;
+            }
+            state.window_pos = target;
         }
+        state.anchor_center = window_center(state);
         state.config.position = Some(state.window_pos);
         effects.push(AppEffect::SaveConfig(state.config.clone()));
         effects.push(AppEffect::RequestRedraw);
@@ -523,18 +685,17 @@ fn expand_to_island(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.pending_single_click_secs = None;
     state.mode = BotMode::ExpandedIsland;
     state.screen_morph.target = 1.0;
-    state.tool_morph.target = 0.0;
+    state.shelf_morph.target = 0.0;
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
 }
 
-fn open_tool_dock(state: &mut AppState, effects: &mut Vec<AppEffect>) {
+fn open_file_shelf(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.pending_single_click_secs = None;
-    state.mode = BotMode::ToolDock;
-    state.tool_morph.target = 1.0;
+    state.mode = BotMode::FileShelf;
+    state.shelf_morph.target = 1.0;
     state.screen_morph.target = 0.0;
-    state.tool_status_message = None;
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
@@ -547,26 +708,31 @@ fn collapse_to_compact(state: &mut AppState, effects: &mut Vec<AppEffect>) {
         PlacementZone::Floating => BotMode::Droplet,
     };
     state.screen_morph.target = 0.0;
-    state.tool_morph.target = 0.0;
-    state.tool_status_message = None;
+    state.shelf_morph.target = 0.0;
     state.water_physics.apply_morph_splash();
     refresh_emotion(state);
     effects.push(AppEffect::RequestRedraw);
 }
 
 fn refresh_emotion(state: &mut AppState) {
-    state.emotion = match state.mode {
-        BotMode::ExpandedIsland => DropletEmotion::PlayingMedia,
-        BotMode::ToolDock => DropletEmotion::Scanning,
-        BotMode::Droplet | BotMode::TopPill => {
-            if matches!(state.drag, DragState::Dragging { .. }) {
-                DropletEmotion::Dragging
-            } else if state.hovered {
-                DropletEmotion::Hover
-            } else if state.media.is_playing {
-                DropletEmotion::PlayingMedia
-            } else {
-                DropletEmotion::Idle
+    state.emotion = if state.is_drop_hover {
+        DropletEmotion::DropHover
+    } else {
+        match state.mode {
+            BotMode::ExpandedIsland => DropletEmotion::PlayingMedia,
+            BotMode::FileShelf => DropletEmotion::HoldingFiles,
+            BotMode::Droplet | BotMode::TopPill => {
+                if matches!(state.drag, DragState::Dragging { .. }) {
+                    DropletEmotion::Dragging
+                } else if state.hovered {
+                    DropletEmotion::Hover
+                } else if state.media.is_playing {
+                    DropletEmotion::PlayingMedia
+                } else if !state.shelf_files.is_empty() {
+                    DropletEmotion::HoldingFiles
+                } else {
+                    DropletEmotion::Idle
+                }
             }
         }
     };
@@ -580,7 +746,7 @@ fn window_center(state: &AppState) -> VirtualPoint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use helper_domain::bot::{AudioStatus, MediaPlaybackInfo};
+    use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, ShelfFileItem};
     use helper_domain::config::AppConfig;
     use helper_domain::geometry::{MonitorInfo, VirtualRect};
 
@@ -784,7 +950,6 @@ mod tests {
             .iter()
             .any(|e| matches!(e, AppEffect::AdjustSystemVolume(d) if (*d - 0.08).abs() < 0.001)));
 
-        // Advance time past HUD duration
         for _ in 0..120 {
             reduce(
                 &mut state,
@@ -796,7 +961,6 @@ mod tests {
         }
         assert!(!state.is_volume_hud_active());
 
-        // External audio change triggers HUD
         reduce(
             &mut state,
             AppInput::AudioChanged(AudioStatus {
@@ -866,10 +1030,107 @@ mod tests {
     }
 
     #[test]
-    fn single_click_opens_tool_dock_and_double_click_cancels_into_island() {
+    fn file_shelf_drop_drag_out_remove_clear_and_click_disambiguation() {
         let mut state = multi_monitor_state();
 
-        // Single click schedules ToolDock, opens after 0.22s
+        // 1. Drop hover swells orb; dropping files auto-opens FileShelf smoothly
+        reduce(&mut state, AppInput::DropHoverChanged(true));
+        assert_eq!(state.drop_hover_spring.target, 1.0);
+        for _ in 0..30 {
+            reduce(
+                &mut state,
+                AppInput::Tick {
+                    dt_secs: 0.016,
+                    cursor_screen: None,
+                },
+            );
+        }
+        assert!(state.current_logical_size().width > state.config.droplet_size + 10.0);
+
+        let f1 = ShelfFileItem {
+            path: "C:\\Docs\\report.pdf".into(),
+            file_name: "report.pdf".into(),
+            size_bytes: 4096,
+            is_dir: false,
+        };
+        let f2 = ShelfFileItem {
+            path: "C:\\Docs\\slides.pptx".into(),
+            file_name: "slides.pptx".into(),
+            size_bytes: 8192,
+            is_dir: false,
+        };
+        let drop_eff = reduce(
+            &mut state,
+            AppInput::FilesDropped(vec![f1.clone(), f2.clone()]),
+        );
+        assert_eq!(state.shelf_files.len(), 2);
+        assert_eq!(state.shelf_files[0].file_name, "report.pdf");
+        assert_eq!(state.mode, BotMode::FileShelf);
+        assert_eq!(state.shelf_morph.target, 1.0);
+        assert!(drop_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::SaveShelf(items) if items.len() == 2)));
+
+        // Re-dropping f2 (case-insensitive) moves it to top without duplicating
+        let f2_dup = ShelfFileItem {
+            path: "c:\\docs\\SLIDES.PPTX".into(),
+            ..f2.clone()
+        };
+        reduce(&mut state, AppInput::FilesDropped(vec![f2_dup]));
+        assert_eq!(state.shelf_files.len(), 2);
+        assert_eq!(state.shelf_files[0].file_name, "slides.pptx");
+
+        // Advance shelf morph ticks to settle
+        for _ in 0..40 {
+            reduce(
+                &mut state,
+                AppInput::Tick {
+                    dt_secs: 0.016,
+                    cursor_screen: None,
+                },
+            );
+        }
+
+        // 2. Arming file drag and moving >= 5px triggers BeginFileDragOut(path)
+        let origin = state.window_pos;
+        reduce(
+            &mut state,
+            AppInput::Ui(UiAction::ArmFileDrag {
+                index: 0,
+                local: Point::new(80.0, 60.0),
+            }),
+        );
+        let drag_eff = reduce(
+            &mut state,
+            AppInput::PointerMoved {
+                local: Point::new(90.0, 62.0),
+                screen: VirtualPoint::new(origin.x + 90, origin.y + 62),
+            },
+        );
+        assert!(drag_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::BeginFileDragOut(p) if p == "c:\\docs\\SLIDES.PPTX")));
+
+        // 3. Removing and clearing shelf files animate shelf_height_spring smoothly (not instant jump)
+        let h_before = state.shelf_height_spring.current;
+        let rm_eff = reduce(&mut state, AppInput::Ui(UiAction::RemoveShelfFile(0)));
+        assert_eq!(state.shelf_files.len(), 1);
+        assert!((state.shelf_height_spring.current - h_before).abs() < 0.01);
+        assert!(state.shelf_height_spring.target < h_before);
+        assert!(rm_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::SaveShelf(items) if items.len() == 1)));
+
+        let clr_eff = reduce(&mut state, AppInput::Ui(UiAction::ClearShelf));
+        assert!(state.shelf_files.is_empty());
+        assert!(clr_eff
+            .iter()
+            .any(|e| matches!(e, AppEffect::SaveShelf(items) if items.is_empty())));
+
+        // 4. Clicking empty area closes FileShelf; single click opens FileShelf; double click cancels into ExpandedIsland
+        reduce(&mut state, AppInput::EmptyAreaClicked);
+        assert_eq!(state.mode, BotMode::Droplet);
+
         reduce(&mut state, AppInput::EmptyAreaClicked);
         assert!(state.pending_single_click_secs.is_some());
         reduce(
@@ -879,19 +1140,10 @@ mod tests {
                 cursor_screen: None,
             },
         );
-        assert_eq!(state.mode, BotMode::ToolDock);
-        assert_eq!(state.tool_morph.target, 1.0);
-
-        // Launching HTML scanner sets status feedback
-        reduce(&mut state, AppInput::Ui(UiAction::LaunchTool(ToolId::HtmlScanner)));
-        assert!(state.tool_status_message.is_some());
-
-        // Single click on empty area inside ToolDock closes back to compact
+        assert_eq!(state.mode, BotMode::FileShelf);
         reduce(&mut state, AppInput::EmptyAreaClicked);
         assert_eq!(state.mode, BotMode::Droplet);
-        assert_eq!(state.tool_morph.target, 0.0);
 
-        // Rapid double click within 0.10s cancels pending single-click and opens ExpandedIsland
         reduce(&mut state, AppInput::EmptyAreaClicked);
         reduce(
             &mut state,
@@ -903,5 +1155,59 @@ mod tests {
         reduce(&mut state, AppInput::DoubleClick);
         assert_eq!(state.mode, BotMode::ExpandedIsland);
         assert!(state.pending_single_click_secs.is_none());
+    }
+
+    #[test]
+    fn releasing_top_pill_below_ceiling_glides_smoothly_and_sticks_meniscus() {
+        let mut state = multi_monitor_state();
+        let origin = state.window_pos;
+        reduce(
+            &mut state,
+            AppInput::PointerDown {
+                local: Point::new(40.0, 40.0),
+                screen: VirtualPoint::new(origin.x + 40, origin.y + 40),
+            },
+        );
+        // Drag near top edge (`y` below TOP_DOCK_ENTER_DIP -> enters TopDock)
+        reduce(
+            &mut state,
+            AppInput::PointerMoved {
+                local: Point::new(40.0, 40.0),
+                screen: VirtualPoint::new(800, 50),
+            },
+        );
+        // Pull down slightly inside hysteresis zone (~35px from top) before release
+        reduce(
+            &mut state,
+            AppInput::PointerMoved {
+                local: Point::new(40.0, 40.0),
+                screen: VirtualPoint::new(800, 75),
+            },
+        );
+        let y_on_release = state.window_pos.y;
+        assert!(y_on_release > 10);
+
+        reduce(
+            &mut state,
+            AppInput::PointerUp {
+                screen: VirtualPoint::new(800, 75),
+            },
+        );
+        // Does NOT teleport instantaneously on release
+        assert_eq!(state.window_pos.y, y_on_release);
+        assert!(state.snap_pos.is_some());
+
+        for _ in 0..80 {
+            reduce(
+                &mut state,
+                AppInput::Tick {
+                    dt_secs: 0.016,
+                    cursor_screen: None,
+                },
+            );
+        }
+        assert_eq!(state.window_pos.y, 0);
+        assert!(state.snap_pos.is_none());
+        assert!(state.ceiling_stick.current > 0.90);
     }
 }

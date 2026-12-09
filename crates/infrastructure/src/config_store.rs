@@ -1,7 +1,8 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use helper_application::ports::ConfigStorePort;
+use helper_application::ports::{ConfigStorePort, FileShelfStorePort};
+use helper_domain::bot::ShelfFileItem;
 use helper_domain::config::{AppConfig, GlassPreset};
 use helper_domain::geometry::{Size, VirtualPoint};
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,6 @@ struct ConfigDto {
     droplet_size: f32,
     glass_preset: String,
     glass_opacity: f32,
-    #[serde(default)]
-    vault_dir: Option<String>,
 }
 
 impl From<&AppConfig> for ConfigDto {
@@ -43,7 +42,6 @@ impl From<&AppConfig> for ConfigDto {
                 GlassPreset::Frosted => "frosted".to_string(),
             },
             glass_opacity: cfg.glass_opacity,
-            vault_dir: cfg.vault_dir.clone(),
         }
     }
 }
@@ -70,14 +68,25 @@ impl From<ConfigDto> for AppConfig {
             droplet_size: dto.droplet_size.clamp(108.0, 140.0),
             glass_preset,
             glass_opacity: dto.glass_opacity.clamp(0.35, 1.0),
-            vault_dir: dto.vault_dir,
         }
     }
 }
 
-/// Persists `AppConfig` as JSON in `%LOCALAPPDATA%\the-helper\config.json` (MSIX & portable safe).
+#[derive(Debug, Serialize, Deserialize)]
+struct ShelfDto {
+    items: Vec<ShelfItemDto>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ShelfItemDto {
+    path: String,
+}
+
+/// Persists `AppConfig` and held `FileShelf` items as JSON in `%LOCALAPPDATA%\the-helper\` (MSIX & portable safe).
 pub struct JsonConfigStore {
+    dir: PathBuf,
     path: PathBuf,
+    shelf_path: PathBuf,
 }
 
 impl JsonConfigStore {
@@ -86,8 +95,11 @@ impl JsonConfigStore {
             .or_else(|| std::env::var_os("APPDATA"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
+        let dir = base.join("the-helper");
         Self {
-            path: base.join("the-helper").join("config.json"),
+            path: dir.join("config.json"),
+            shelf_path: dir.join("shelf.json"),
+            dir,
         }
     }
 }
@@ -109,11 +121,55 @@ impl ConfigStorePort for JsonConfigStore {
     }
 
     fn save(&self, config: &AppConfig) -> Result<(), String> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create config dir: {e}"))?;
-        }
+        fs::create_dir_all(&self.dir).map_err(|e| format!("create config dir: {e}"))?;
         let dto = ConfigDto::from(config);
         let json = serde_json::to_string_pretty(&dto).map_err(|e| format!("serialize: {e}"))?;
         fs::write(&self.path, json).map_err(|e| format!("write config: {e}"))
     }
+}
+
+impl FileShelfStorePort for JsonConfigStore {
+    fn load_shelf(&self) -> Vec<ShelfFileItem> {
+        let Ok(raw) = fs::read_to_string(&self.shelf_path) else {
+            return Vec::new();
+        };
+        let Ok(dto) = serde_json::from_str::<ShelfDto>(&raw) else {
+            return Vec::new();
+        };
+        dto.items
+            .into_iter()
+            .filter_map(|item| build_shelf_item_from_path(&item.path))
+            .collect()
+    }
+
+    fn save_shelf(&self, items: &[ShelfFileItem]) -> Result<(), String> {
+        fs::create_dir_all(&self.dir).map_err(|e| format!("create shelf dir: {e}"))?;
+        let dto = ShelfDto {
+            items: items
+                .iter()
+                .map(|i| ShelfItemDto {
+                    path: i.path.clone(),
+                })
+                .collect(),
+        };
+        let json = serde_json::to_string_pretty(&dto).map_err(|e| format!("serialize shelf: {e}"))?;
+        fs::write(&self.shelf_path, json).map_err(|e| format!("write shelf: {e}"))
+    }
+}
+
+pub fn build_shelf_item_from_path(raw_path: &str) -> Option<ShelfFileItem> {
+    let path = Path::new(raw_path);
+    let meta = fs::metadata(path).ok()?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| raw_path.to_string());
+    Some(ShelfFileItem {
+        path: raw_path.to_string(),
+        file_name,
+        size_bytes: if meta.is_dir() { 0 } else { meta.len() },
+        is_dir: meta.is_dir(),
+    })
 }

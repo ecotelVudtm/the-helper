@@ -9,6 +9,7 @@ use crate::tokens::GlassMaterial;
 pub struct DropletShape {
     pub screen_morph: f32,
     pub pill_morph: f32,
+    pub ceiling_stick: f32,
     pub lean: Point,
     pub slosh_energy: f32,
     pub wave_phase: f32,
@@ -29,6 +30,7 @@ impl DropletShape {
         Self {
             screen_morph,
             pill_morph,
+            ceiling_stick: 0.0,
             lean,
             slosh_energy,
             wave_phase,
@@ -41,6 +43,11 @@ impl DropletShape {
     pub fn with_media(mut self, media: MembraneMedia, media_alpha: f32) -> Self {
         self.media = media;
         self.media_alpha = media_alpha;
+        self
+    }
+
+    pub fn with_ceiling_stick(mut self, stick: f32) -> Self {
+        self.ceiling_stick = stick.clamp(0.0, 1.0);
         self
     }
 }
@@ -57,6 +64,7 @@ impl Component for DropletShape {
             rect: bounds,
             screen_morph: self.screen_morph,
             pill_morph: self.pill_morph,
+            ceiling_stick: self.ceiling_stick,
             lean: self.lean,
             slosh_energy: self.slosh_energy,
             wave_phase: self.wave_phase,

@@ -1,5 +1,4 @@
-use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, WindowHandle};
-use helper_domain::capture::{CaptureRecord, IdeWorkspaceTarget};
+use helper_domain::bot::{AudioStatus, MediaPlaybackInfo, ShelfFileItem, WindowHandle};
 use helper_domain::config::AppConfig;
 use helper_domain::geometry::{MonitorInfo, VirtualPoint};
 
@@ -7,6 +6,12 @@ use helper_domain::geometry::{MonitorInfo, VirtualPoint};
 pub trait ConfigStorePort {
     fn load(&self) -> AppConfig;
     fn save(&self, config: &AppConfig) -> Result<(), String>;
+}
+
+/// Port for persisting held documents on the water-orb File Shelf.
+pub trait FileShelfStorePort {
+    fn load_shelf(&self) -> Vec<ShelfFileItem>;
+    fn save_shelf(&self, items: &[ShelfFileItem]) -> Result<(), String>;
 }
 
 /// Port for querying connected displays.
@@ -36,30 +41,4 @@ pub trait AudioControlPort {
 /// Port for monotonic time measurement.
 pub trait ClockPort {
     fn now_secs(&self) -> f64;
-}
-
-// ============================================================================
-// Phase 2 Ports (clean contracts ready for HTML/Dropdown Scanner & IDE Export)
-// ============================================================================
-
-/// Phase 2 port for communicating with the Companion Browser Extension.
-pub trait BrowserBridgePort {
-    fn request_capture(&self, capture_name: &str) -> Result<CaptureRecord, String>;
-    fn is_extension_connected(&self) -> bool;
-}
-
-/// Phase 2 port for managing named webpage capture packages on drive C:.
-pub trait CaptureVaultPort {
-    fn list_captures(&self) -> Result<Vec<CaptureRecord>, String>;
-    fn delete_capture(&self, name: &str) -> Result<(), String>;
-}
-
-/// Phase 2 port for detecting open IDE workspaces and exporting a capture package + AI_HANDOFF.md.
-pub trait IdeExportPort {
-    fn detect_open_workspaces(&self) -> Vec<IdeWorkspaceTarget>;
-    fn export_to_workspace(
-        &self,
-        capture_name: &str,
-        target: &IdeWorkspaceTarget,
-    ) -> Result<String, String>;
 }

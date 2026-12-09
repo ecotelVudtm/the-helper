@@ -35,7 +35,20 @@ impl TopPillBar {
         let mut stack = Stack::row(Spacing::XS);
         let accent = Color::from_tint_accent(state.current_tint);
 
-        if state.is_volume_hud_active() {
+        if state.is_drop_hover {
+            stack = stack
+                .push_fixed(Actionless(Spacer::new(6.0, 6.0)), 6.0)
+                .push_flex(Actionless(Text::new(
+                    "Thả tài liệu vào đây để giữ tạm",
+                    TextStyle {
+                        size: 11.5,
+                        weight: 600,
+                        color: ColorTokens::TEXT_PRIMARY.with_alpha(opacity),
+                        align: TextAlign::Center,
+                    },
+                )))
+                .push_fixed(Actionless(Spacer::new(6.0, 6.0)), 6.0);
+        } else if state.is_volume_hud_active() {
             let vol_icon = if state.audio.muted || state.audio.volume <= 0.01 {
                 IconId::VolumeMuted
             } else {

@@ -27,7 +27,7 @@ pub fn clamp_window_to_monitor(
 ) -> VirtualPoint {
     let margin = ((4.0 * monitor.scale_factor()).round() as i32).max(2);
     let min_x = monitor.work_area.left + margin;
-    let min_y = monitor.work_area.top + margin;
+    let min_y = monitor.work_area.top;
     let max_x = (monitor.work_area.right - size_px.0 - margin).max(min_x);
     let max_y = (monitor.work_area.bottom - size_px.1 - margin).max(min_y);
 
@@ -66,8 +66,7 @@ pub fn snap_top_pill_position(
     size_px: (i32, i32),
     monitor: &MonitorInfo,
 ) -> VirtualPoint {
-    let top_margin = ((4.0 * monitor.scale_factor()).round() as i32).max(2);
-    let desired = VirtualPoint::new(anchor_cx - size_px.0 / 2, monitor.work_area.top + top_margin);
+    let desired = VirtualPoint::new(anchor_cx - size_px.0 / 2, monitor.work_area.top);
     clamp_window_to_monitor(desired, size_px, monitor)
 }
 
@@ -80,8 +79,7 @@ pub fn position_for_anchor(
 ) -> VirtualPoint {
     let desired = match zone {
         PlacementZone::TopDock => {
-            let top_margin = ((4.0 * monitor.scale_factor()).round() as i32).max(2);
-            VirtualPoint::new(anchor_center.x - size_px.0 / 2, monitor.work_area.top + top_margin)
+            VirtualPoint::new(anchor_center.x - size_px.0 / 2, monitor.work_area.top)
         }
         PlacementZone::Floating => {
             VirtualPoint::new(anchor_center.x - size_px.0 / 2, anchor_center.y - size_px.1 / 2)
@@ -160,6 +158,6 @@ mod tests {
 
         let snapped = snap_top_pill_position(960, (244, 56), mon);
         assert_eq!(snapped.x, 960 - 122);
-        assert_eq!(snapped.y, 4);
+        assert_eq!(snapped.y, 0);
     }
 }

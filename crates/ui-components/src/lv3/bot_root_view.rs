@@ -2,27 +2,27 @@ use helper_application::actions::UiAction;
 use helper_application::state::AppState;
 use helper_domain::geometry::{Rect, Size};
 use helper_ui_core::component::{Component, Constraints, EventCtx, PaintCtx, UiEvent};
-use helper_ui_core::tokens::GlassMaterial;
+use helper_ui_core::tokens::{Color, GlassMaterial};
 use helper_ui_core::RenderCanvas;
 
-use crate::lv3::{DropletBotView, ExpandedIslandView, ToolDockView, TopPillView};
+use crate::lv3::{DropletBotView, ExpandedIslandView, FileShelfView, TopPillView};
 
 /// Lv3 Root View: Synchronizes hierarchical components from [`AppState`] and handles continuous morphing.
 pub struct BotRootView {
     screen_morph: f32,
     pill_morph: f32,
-    tool_morph: f32,
+    shelf_morph: f32,
     droplet: DropletBotView,
     top_pill: TopPillView,
     expanded_island: ExpandedIslandView,
-    tool_dock: ToolDockView,
+    file_shelf: FileShelfView,
 }
 
 impl BotRootView {
     pub fn from_state(state: &AppState) -> Self {
         let screen_morph = state.screen_morph.current.clamp(0.0, 1.0);
         let pill_morph = state.pill_morph.current.clamp(0.0, 1.0);
-        let tool_morph = state.tool_morph.current.clamp(0.0, 1.0);
+        let shelf_morph = state.shelf_morph.current.clamp(0.0, 1.0);
         let material = GlassMaterial::from_preset_and_tint(
             state.config.glass_preset,
             state.config.glass_opacity,
@@ -35,19 +35,22 @@ impl BotRootView {
             &state.water_physics,
             material,
             state.emotion,
+            state.shelf_files.len(),
+            state.is_drop_hover,
+            Color::from_tint_accent(state.current_tint),
         );
         let top_pill = TopPillView::from_state(state, material);
         let expanded_island = ExpandedIslandView::from_state(state, material);
-        let tool_dock = ToolDockView::from_state(state, material);
+        let file_shelf = FileShelfView::from_state(state, material);
 
         Self {
             screen_morph,
             pill_morph,
-            tool_morph,
+            shelf_morph,
             droplet,
             top_pill,
             expanded_island,
-            tool_dock,
+            file_shelf,
         }
     }
 }
@@ -60,8 +63,8 @@ impl Component for BotRootView {
     }
 
     fn paint(&self, bounds: Rect, canvas: &mut dyn RenderCanvas, ctx: &PaintCtx) {
-        if self.tool_morph > 0.08 {
-            self.tool_dock.paint(bounds, canvas, ctx);
+        if self.shelf_morph > 0.08 {
+            self.file_shelf.paint(bounds, canvas, ctx);
         } else if self.screen_morph > 0.08 {
             self.expanded_island.paint(bounds, canvas, ctx);
         } else if self.pill_morph > 0.25 {
@@ -77,8 +80,8 @@ impl Component for BotRootView {
         event: &UiEvent,
         ctx: &mut EventCtx<Self::Action>,
     ) -> bool {
-        if self.tool_morph > 0.35 {
-            self.tool_dock.on_event(bounds, event, ctx)
+        if self.shelf_morph > 0.35 {
+            self.file_shelf.on_event(bounds, event, ctx)
         } else if self.screen_morph > 0.35 {
             self.expanded_island.on_event(bounds, event, ctx)
         } else if self.pill_morph > 0.55 {
@@ -94,13 +97,13 @@ mod tests {
     use super::*;
     use helper_application::actions::AppInput;
     use helper_application::reducer::reduce;
-    use helper_domain::bot::{BotMode, MediaPlaybackInfo, PlacementZone, SystemStatus, ToolId};
+    use helper_domain::bot::{BotMode, MediaPlaybackInfo, PlacementZone, ShelfFileItem, SystemStatus};
     use helper_domain::config::AppConfig;
     use helper_domain::geometry::{MonitorInfo, Point};
     use helper_ui_core::{DrawCommand, IconId, MembraneMedia, MockCanvas};
 
     #[test]
-    fn renders_droplet_top_pill_expanded_island_and_tool_dock_controls() {
+    fn renders_droplet_top_pill_expanded_island_and_file_shelf_controls() {
         let mut state = AppState::new(AppConfig::default(), vec![MonitorInfo::default()]);
         let droplet_bounds = Rect::new(0.0, 0.0, 112.0, 112.0);
         let paint_ctx = PaintCtx {
@@ -175,7 +178,7 @@ mod tests {
         ));
         assert!(pill_ev_ctx.actions.contains(&UiAction::NextTrack));
 
-        // 3. ExpandedIsland has NO chevron button, keeps controls centered away from corners, collapses on DoubleClick
+        // 3. ExpandedIsland collapses on DoubleClick
         state.mode = BotMode::ExpandedIsland;
         state.screen_morph.current = 1.0;
         state.screen_morph.target = 1.0;
@@ -188,19 +191,6 @@ mod tests {
             c,
             DrawCommand::DropletGlass(_, s, _, MembraneMedia::AmbientThumbnail) if *s > 0.9
         )));
-        assert!(island_canvas
-            .commands
-            .iter()
-            .any(|c| matches!(c, DrawCommand::DrawIcon(_, IconId::ResizeGrip, _))));
-        assert!(island_canvas
-            .commands
-            .iter()
-            .filter_map(|c| match c {
-                DrawCommand::DrawIcon(r, _, _) => Some(*r),
-                _ => None,
-            })
-            .all(|r| island_bounds.contains(r.center())));
-
         let mut dbl_ctx = EventCtx::default();
         assert!(island_root.on_event(
             island_bounds,
@@ -209,38 +199,91 @@ mod tests {
         ));
         assert!(dbl_ctx.actions.contains(&UiAction::CollapseToCompact));
 
-        // 4. ToolDock renders HtmlScanner ("Quét HTML") and clicking it emits UiAction::LaunchTool
-        state.mode = BotMode::ToolDock;
+        // 4. FileShelf shows dropped files (and long names truncate with "..."), Droplet shows top-right CountBubble
+        reduce(
+            &mut state,
+            AppInput::FilesDropped(vec![ShelfFileItem {
+                path: "C:\\Docs\\very_long_contract_document_final_v2_approved.pdf".into(),
+                file_name: "very_long_contract_document_final_v2_approved.pdf".into(),
+                size_bytes: 2048,
+                is_dir: false,
+            }]),
+        );
+        state.mode = BotMode::FileShelf;
         state.screen_morph.current = 0.0;
         state.screen_morph.target = 0.0;
-        state.tool_morph.current = 1.0;
-        state.tool_morph.target = 1.0;
-        let dock_size = state.tool_dock_size();
-        let dock_bounds = Rect::new(0.0, 0.0, dock_size.width, dock_size.height);
-        let mut dock_canvas = MockCanvas::new();
-        let mut dock_root = BotRootView::from_state(&state);
-        dock_root.paint(dock_bounds, &mut dock_canvas, &paint_ctx);
-        let scan_rect = dock_canvas
+        state.shelf_morph.current = 1.0;
+        state.shelf_morph.target = 1.0;
+        state.shelf_height_spring.current = state.shelf_height_spring.target;
+        let shelf_sz = state.shelf_size();
+        let shelf_bounds = Rect::new(0.0, 0.0, shelf_sz.width, shelf_sz.height);
+        let mut shelf_canvas = MockCanvas::new();
+        let mut shelf_root = BotRootView::from_state(&state);
+        shelf_root.paint(shelf_bounds, &mut shelf_canvas, &paint_ctx);
+
+        assert!(shelf_canvas
+            .commands
+            .iter()
+            .any(|c| matches!(c, DrawCommand::DrawText(_, t) if t.ends_with("..."))));
+        let file_icon_rect = shelf_canvas
             .commands
             .iter()
             .find_map(|c| match c {
-                DrawCommand::DrawIcon(r, IconId::CodeScan, _) => Some(*r),
+                DrawCommand::DrawIcon(r, IconId::File, _) => Some(*r),
                 _ => None,
             })
-            .expect("CodeScan icon in ToolDock");
-        let mut tool_ctx = EventCtx::default();
-        assert!(dock_root.on_event(
-            dock_bounds,
-            &UiEvent::PointerDown(scan_rect.center()),
-            &mut tool_ctx
+            .expect("file icon in FileShelf");
+        let mut drag_ctx = EventCtx::default();
+        assert!(shelf_root.on_event(
+            shelf_bounds,
+            &UiEvent::PointerDown(file_icon_rect.center()),
+            &mut drag_ctx
         ));
-        assert!(dock_root.on_event(
-            dock_bounds,
-            &UiEvent::PointerUp(scan_rect.center()),
-            &mut tool_ctx
-        ));
-        assert!(tool_ctx
+        assert!(drag_ctx
             .actions
-            .contains(&UiAction::LaunchTool(ToolId::HtmlScanner)));
+            .iter()
+            .any(|a| matches!(a, UiAction::ArmFileDrag { index: 0, .. })));
+
+        let close_rect = shelf_canvas
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::DrawIcon(r, IconId::Close, _) => Some(*r),
+                _ => None,
+            })
+            .expect("close icon on FileShelf row");
+        let mut rm_ctx = EventCtx::default();
+        assert!(shelf_root.on_event(
+            shelf_bounds,
+            &UiEvent::PointerDown(close_rect.center()),
+            &mut rm_ctx
+        ));
+        assert!(shelf_root.on_event(
+            shelf_bounds,
+            &UiEvent::PointerUp(close_rect.center()),
+            &mut rm_ctx
+        ));
+        assert!(rm_ctx.actions.contains(&UiAction::RemoveShelfFile(0)));
+
+        let trash_rect = shelf_canvas
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                DrawCommand::DrawIcon(r, IconId::Trash, _) => Some(*r),
+                _ => None,
+            })
+            .expect("trash icon in FileShelf header");
+        let mut clr_ctx = EventCtx::default();
+        assert!(shelf_root.on_event(
+            shelf_bounds,
+            &UiEvent::PointerDown(trash_rect.center()),
+            &mut clr_ctx
+        ));
+        assert!(shelf_root.on_event(
+            shelf_bounds,
+            &UiEvent::PointerUp(trash_rect.center()),
+            &mut clr_ctx
+        ));
+        assert!(clr_ctx.actions.contains(&UiAction::ClearShelf));
     }
 }

@@ -4,13 +4,7 @@ pub enum BotMode {
     Droplet,
     TopPill,
     ExpandedIsland,
-    ToolDock,
-}
-
-/// Extensible tool catalog launched from the single-click ToolDock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolId {
-    HtmlScanner,
+    FileShelf,
 }
 
 /// Spatial placement zone controlling whether the compact bot is a floating orb or a top-docked pill.
@@ -27,12 +21,42 @@ pub enum DropletEmotion {
     Hover,
     Dragging,
     PlayingMedia,
-    Scanning,
+    HoldingFiles,
+    DropHover,
 }
 
 /// Opaque OS window handle wrapper (safe across clean domain/application layers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WindowHandle(pub isize);
+
+/// A document or folder held temporarily inside the water-orb shelf for cross-app drag-and-drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfFileItem {
+    pub path: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub is_dir: bool,
+}
+
+/// Formats file size cleanly for display inside the shelf list.
+pub fn format_file_size(bytes: u64, is_dir: bool) -> String {
+    if is_dir {
+        return "Thư mục".to_string();
+    }
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
 
 /// Dominant luminous theme tint extracted from the currently playing track's artwork (`0.0..=1.0`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,13 +152,11 @@ pub fn extract_dominant_tint_bgra(bgra: &[u8], width: u32, height: u32) -> Optio
     let mut g = (sum_g / weight_sum) as f32;
     let mut b = (sum_b / weight_sum) as f32;
 
-    // Gentle saturation boost so even moody album art gives the liquid body a rich hue.
     let avg = (r + g + b) / 3.0;
     r = (avg + (r - avg) * 1.25).clamp(0.0, 1.0);
     g = (avg + (g - avg) * 1.25).clamp(0.0, 1.0);
     b = (avg + (b - avg) * 1.25).clamp(0.0, 1.0);
 
-    // Keep luminance inside the luminous translucent liquid window (0.42..=0.68).
     let lum = 0.299 * r + 0.587 * g + 0.114 * b;
     if lum > 0.001 {
         let target_lum = lum.clamp(0.42, 0.68);
@@ -226,6 +248,14 @@ mod tests {
     }
 
     #[test]
+    fn format_file_size_handles_dirs_and_units() {
+        assert_eq!(format_file_size(0, true), "Thư mục");
+        assert_eq!(format_file_size(512, false), "512 B");
+        assert_eq!(format_file_size(2048, false), "2 KB");
+        assert_eq!(format_file_size(3 * 1024 * 1024, false), "3.0 MB");
+    }
+
+    #[test]
     fn extract_dominant_tint_prefers_vibrant_color_over_black_bars() {
         let w = 16u32;
         let h = 16u32;
@@ -234,13 +264,11 @@ mod tests {
             for x in 0..w {
                 let idx = ((y * w + x) * 4) as usize;
                 if !(4..12).contains(&y) {
-                    // Black letterbox bar (B, G, R, A)
                     bgra[idx] = 4;
                     bgra[idx + 1] = 4;
                     bgra[idx + 2] = 4;
                     bgra[idx + 3] = 255;
                 } else {
-                    // Vibrant crimson/coral center
                     bgra[idx] = 60;
                     bgra[idx + 1] = 45;
                     bgra[idx + 2] = 235;
@@ -252,11 +280,9 @@ mod tests {
         let tint = extract_dominant_tint_bgra(&bgra, w, h).expect("extracts tint");
         assert!(tint.r > tint.g && tint.r > tint.b);
 
-        // Fully transparent buffer returns None
         let empty = vec![0u8; (w * h * 4) as usize];
         assert!(extract_dominant_tint_bgra(&empty, w, h).is_none());
 
-        // ThemeTint::lerp blends linearly
         let a = ThemeTint { r: 0.0, g: 0.2, b: 0.8 };
         let b = ThemeTint { r: 1.0, g: 0.6, b: 0.2 };
         let mid = a.lerp(b, 0.5);
