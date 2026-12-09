@@ -17,7 +17,6 @@ const FILE_DRAG_THRESHOLD_PX: i32 = 5;
 const MIN_ISLAND_SIZE: Size = Size::new(360.0, 150.0);
 const MAX_ISLAND_SIZE: Size = Size::new(560.0, 280.0);
 const MIN_LENS_SIZE: Size = Size::new(180.0, 100.0);
-const MAX_LENS_SIZE: Size = Size::new(960.0, 640.0);
 const VOLUME_HUD_DURATION_SECS: f32 = 1.8;
 const TOAST_DURATION_SECS: f32 = 2.4;
 const MAX_SHELF_ITEMS: usize = 50;
@@ -104,8 +103,12 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     let dx = (screen.x - start_screen.x) as f32 / scale;
                     let dy = (screen.y - start_screen.y) as f32 / scale;
                     if state.mode == BotMode::RegionLens {
+                        let max_w =
+                            (state.active_monitor.work_area.width() as f32 / scale).max(MIN_LENS_SIZE.width);
+                        let max_h = (state.active_monitor.work_area.height() as f32 / scale)
+                            .max(MIN_LENS_SIZE.height);
                         state.config.lens_size = Size::new(start_size.width + dx, start_size.height + dy)
-                            .clamp(MIN_LENS_SIZE, MAX_LENS_SIZE);
+                            .clamp(MIN_LENS_SIZE, Size::new(max_w, max_h));
                     } else {
                         state.config.island_size = Size::new(start_size.width + dx, start_size.height + dy)
                             .clamp(MIN_ISLAND_SIZE, MAX_ISLAND_SIZE);
@@ -155,7 +158,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
                 }
-                BotMode::RegionLens => {}
+                BotMode::RegionLens => {
+                    confirm_region_lens(state, &mut effects);
+                }
             }
         }
         AppInput::EmptyAreaClicked => match state.mode {
@@ -1736,7 +1741,31 @@ mod tests {
         }
         assert!(state.lens_morph.current > 0.9);
 
-        let ocr_eff = reduce(&mut state, AppInput::Ui(UiAction::ConfirmLens));
+        // Resizing RegionLens can grow up to full monitor work_area (no 960x640 cap)
+        reduce(
+            &mut state,
+            AppInput::Ui(UiAction::StartResize(Point::new(330.0, 160.0))),
+        );
+        let drag_start_x = state.window_pos.x + 330;
+        let drag_start_y = state.window_pos.y + 160;
+        reduce(
+            &mut state,
+            AppInput::PointerMoved {
+                local: Point::new(1920.0, 1040.0),
+                screen: VirtualPoint::new(drag_start_x + 1700, drag_start_y + 950),
+            },
+        );
+        assert!(state.config.lens_size.width > 1200.0);
+        assert!(state.config.lens_size.height > 800.0);
+        reduce(
+            &mut state,
+            AppInput::PointerUp {
+                screen: VirtualPoint::new(drag_start_x + 1700, drag_start_y + 950),
+            },
+        );
+
+        // Double-click anywhere in RegionLens captures/scans immediately
+        let ocr_eff = reduce(&mut state, AppInput::DoubleClick);
         assert!(state.ocr_busy);
         assert!(ocr_eff
             .iter()
