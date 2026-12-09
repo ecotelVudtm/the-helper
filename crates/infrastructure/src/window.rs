@@ -27,12 +27,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessagePos,
-    MsgWaitForMultipleObjectsEx, PeekMessageW, PostQuitMessage, RegisterClassExW, SetWindowPos,
-    ShowWindow, TranslateMessage, CS_DBLCLKS, HWND_TOPMOST, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
-    QS_ALLINPUT, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    MsgWaitForMultipleObjectsEx, PeekMessageW, PostQuitMessage, RegisterClassExW,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, TranslateMessage, CS_DBLCLKS, HWND_TOPMOST,
+    MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CAPTURECHANGED, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::audio::{WasapiAudioAdapter, WM_APP_AUDIO_UPDATE, WM_APP_SYSTEM_STATUS};
@@ -92,6 +93,7 @@ pub fn run_app() -> Result<(), String> {
     let size_px = state.current_physical_size();
 
     let hwnd = create_overlay_window(state.window_pos, size_px, true)?;
+    apply_ghost_mode(hwnd, state.config.ghost_mode);
     let renderer = GpuRenderer::new(
         hwnd,
         size_px.0 as u32,
@@ -167,6 +169,7 @@ pub fn run_self_test() -> Result<(), String> {
     let size_px = state.current_physical_size();
 
     let hwnd = create_overlay_window(state.window_pos, size_px, false)?;
+    apply_ghost_mode(hwnd, state.config.ghost_mode);
     let _drop_reg = DropTargetRegistration::register(hwnd);
     let mut renderer = GpuRenderer::new(
         hwnd,
@@ -178,6 +181,24 @@ pub fn run_self_test() -> Result<(), String> {
 
     // 1. Render round water orb
     paint_frame_with(&mut renderer, &state, None)?;
+
+    // 1b. Render bottom-right corner water bubble
+    state.placement = PlacementZone::BottomRightCorner;
+    state.corner_side = 1.0;
+    state.corner_stick.current = 1.0;
+    state.corner_stick.target = 1.0;
+    let corner_px = state.current_physical_size();
+    renderer
+        .resize(
+            corner_px.0 as u32,
+            corner_px.1 as u32,
+            state.active_monitor.dpi,
+        )
+        .map_err(|e| format!("Self-test CornerBubble resize failed: {e}"))?;
+    paint_frame_with(&mut renderer, &state, None)?;
+    state.corner_stick.current = 0.0;
+    state.corner_stick.target = 0.0;
+    state.corner_side = 0.0;
 
     // 2. Render TopPill (Media HUD + Volume HUD)
     state.placement = PlacementZone::TopDock;
@@ -285,6 +306,17 @@ fn init_platform() -> Result<(), String> {
     Ok(())
 }
 
+fn apply_ghost_mode(hwnd: HWND, enabled: bool) {
+    unsafe {
+        let affinity = if enabled {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
+        let _ = SetWindowDisplayAffinity(hwnd, affinity);
+    }
+}
+
 fn create_overlay_window(
     pos: VirtualPoint,
     size_px: (i32, i32),
@@ -358,15 +390,15 @@ fn run_event_loop() {
         let should_open_menu = with_ctx(|rt| {
             if rt.pending_menu {
                 rt.pending_menu = false;
-                Some((rt.hwnd, rt.state.visible, rt.state.mode))
+                Some((rt.hwnd, rt.state.visible, rt.state.mode, rt.state.config.ghost_mode))
             } else {
                 None
             }
         })
         .flatten();
 
-        if let Some((hwnd, visible, mode)) = should_open_menu {
-            if let Some(action) = tray::show_context_menu(hwnd, visible, mode) {
+        if let Some((hwnd, visible, mode, ghost_mode)) = should_open_menu {
+            if let Some(action) = tray::show_context_menu(hwnd, visible, mode, ghost_mode) {
                 dispatch_input(AppInput::Tray(action));
             }
             continue;
@@ -474,6 +506,9 @@ fn apply_effects(rt: &mut HostRuntime, effects: Vec<AppEffect>) {
                     },
                 );
             },
+            AppEffect::SetGhostMode(enabled) => {
+                apply_ghost_mode(rt.hwnd, enabled);
+            }
             AppEffect::ToggleMediaPlayPause => {
                 rt.media.toggle_play_pause();
             }

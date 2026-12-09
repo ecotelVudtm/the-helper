@@ -7,11 +7,29 @@ pub enum BotMode {
     FileShelf,
 }
 
-/// Spatial placement zone controlling whether the compact bot is a floating orb or a top-docked pill.
+/// Spatial placement zone controlling whether the compact bot is a floating orb, a top-docked pill,
+/// or a water bubble tucked into the bottom-left / bottom-right screen corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlacementZone {
     Floating,
     TopDock,
+    BottomLeftCorner,
+    BottomRightCorner,
+}
+
+impl PlacementZone {
+    pub fn is_bottom_corner(self) -> bool {
+        matches!(self, Self::BottomLeftCorner | Self::BottomRightCorner)
+    }
+
+    /// Returns `-1.0` for `BottomLeftCorner`, `+1.0` for `BottomRightCorner`, `0.0` otherwise.
+    pub fn corner_side(self) -> f32 {
+        match self {
+            Self::BottomLeftCorner => -1.0,
+            Self::BottomRightCorner => 1.0,
+            Self::Floating | Self::TopDock => 0.0,
+        }
+    }
 }
 
 /// Expressive state of the water-orb mascot.

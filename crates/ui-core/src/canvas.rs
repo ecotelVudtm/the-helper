@@ -36,6 +36,10 @@ pub struct DropletParams {
     pub pill_morph: f32,
     /// `0.0` = floating pill, `1.0` = flush ceiling meniscus adhesion.
     pub ceiling_stick: f32,
+    /// `0.0` = normal floating orb, `1.0` = quarter-circle bottom-corner water bubble.
+    pub corner_stick: f32,
+    /// `-1.0` for bottom-left corner, `+1.0` for bottom-right corner, `0.0` otherwise.
+    pub corner_side: f32,
     pub lean: Point,
     pub slosh_energy: f32,
     pub wave_phase: f32,

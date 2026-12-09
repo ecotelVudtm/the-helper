@@ -20,6 +20,7 @@ pub struct DropletBotView {
     pub accent: Color,
     pub screen_morph: f32,
     pub pill_morph: f32,
+    pub corner_stick: f32,
 }
 
 impl DropletBotView {
@@ -27,6 +28,8 @@ impl DropletBotView {
     pub fn new(
         screen_morph: f32,
         pill_morph: f32,
+        corner_stick: f32,
+        corner_side: f32,
         physics: &WaterBodyPhysics,
         material: GlassMaterial,
         emotion: DropletEmotion,
@@ -35,12 +38,14 @@ impl DropletBotView {
         accent: Color,
     ) -> Self {
         Self {
-            face: DropletFace::new(screen_morph, pill_morph, physics, material, emotion),
+            face: DropletFace::new(screen_morph, pill_morph, physics, material, emotion)
+                .with_corner_stick(corner_stick, corner_side),
             shelf_count,
             is_drop_hover,
             accent,
             screen_morph,
             pill_morph,
+            corner_stick,
         }
     }
 }
@@ -74,7 +79,7 @@ impl Component for DropletBotView {
                     );
             }
 
-            if self.shelf_count > 0 {
+            if self.shelf_count > 0 && self.corner_stick <= 0.35 {
                 // Separate mini floating water-bubble badge at classic top-right corner
                 let bx = (center.x + orb_r * 0.78).min(bounds.right() - 12.0);
                 let by = (center.y - orb_r * 0.76).max(bounds.y + 12.0);

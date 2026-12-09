@@ -15,6 +15,10 @@ fn default_island_height() -> f32 {
     224.0
 }
 
+fn default_ghost_mode() -> bool {
+    true
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct ConfigDto {
     position_x: Option<i32>,
@@ -26,6 +30,8 @@ struct ConfigDto {
     droplet_size: f32,
     glass_preset: String,
     glass_opacity: f32,
+    #[serde(default = "default_ghost_mode")]
+    ghost_mode: bool,
 }
 
 impl From<&AppConfig> for ConfigDto {
@@ -42,6 +48,7 @@ impl From<&AppConfig> for ConfigDto {
                 GlassPreset::Frosted => "frosted".to_string(),
             },
             glass_opacity: cfg.glass_opacity,
+            ghost_mode: cfg.ghost_mode,
         }
     }
 }
@@ -66,8 +73,10 @@ impl From<ConfigDto> for AppConfig {
             ),
             pill_size: defaults.pill_size,
             droplet_size: dto.droplet_size.clamp(108.0, 140.0),
+            corner_size: defaults.corner_size,
             glass_preset,
             glass_opacity: dto.glass_opacity.clamp(0.35, 1.0),
+            ghost_mode: dto.ghost_mode,
         }
     }
 }

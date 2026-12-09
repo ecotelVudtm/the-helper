@@ -32,6 +32,8 @@ impl BotRootView {
         let droplet = DropletBotView::new(
             screen_morph,
             pill_morph,
+            state.corner_stick.current.clamp(0.0, 1.0),
+            state.corner_side,
             &state.water_physics,
             material,
             state.emotion,

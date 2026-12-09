@@ -40,6 +40,11 @@ impl DropletShell {
         self.shape = self.shape.with_ceiling_stick(stick);
         self
     }
+
+    pub fn with_corner_stick(mut self, stick: f32, side: f32) -> Self {
+        self.shape = self.shape.with_corner_stick(stick, side);
+        self
+    }
 }
 
 impl Component for DropletShell {

@@ -10,8 +10,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, MF_SEPARATOR, MF_STRING,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, WM_APP, WM_NULL,
+    PostMessageW, SetForegroundWindow, TrackPopupMenu, HICON, MENU_ITEM_FLAGS, MF_CHECKED,
+    MF_SEPARATOR, MF_STRING, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, WM_APP,
+    WM_NULL,
 };
 
 pub const WM_APP_TRAY: u32 = WM_APP + 20;
@@ -19,6 +20,7 @@ pub const WM_APP_TRAY: u32 = WM_APP + 20;
 const CMD_TOGGLE_VISIBLE: u32 = 1001;
 const CMD_TOGGLE_SCREEN: u32 = 1002;
 const CMD_RESET_POS: u32 = 1003;
+const CMD_TOGGLE_GHOST: u32 = 1004;
 const CMD_QUIT: u32 = 1005;
 
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
@@ -74,6 +76,7 @@ pub fn show_context_menu(
     hwnd: HWND,
     visible: bool,
     mode: BotMode,
+    ghost_mode: bool,
 ) -> Option<TrayAction> {
     if MENU_OPEN
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -98,6 +101,18 @@ pub fn show_context_menu(
         };
         append_item(menu, MF_STRING, CMD_TOGGLE_SCREEN as usize, screen_label);
         append_item(menu, MF_STRING, CMD_RESET_POS as usize, "Reset Position");
+        let ghost_flags = MF_STRING
+            | if ghost_mode {
+                MF_CHECKED
+            } else {
+                MENU_ITEM_FLAGS(0)
+            };
+        append_item(
+            menu,
+            ghost_flags,
+            CMD_TOGGLE_GHOST as usize,
+            "Ghost Mode (Ẩn chụp/quay màn hình)",
+        );
 
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         append_item(menu, MF_STRING, CMD_QUIT as usize, "Quit The Helper");
@@ -121,6 +136,7 @@ pub fn show_context_menu(
             CMD_TOGGLE_VISIBLE => Some(TrayAction::ToggleVisible),
             CMD_TOGGLE_SCREEN => Some(TrayAction::ToggleExpandedIsland),
             CMD_RESET_POS => Some(TrayAction::ResetPosition),
+            CMD_TOGGLE_GHOST => Some(TrayAction::ToggleGhostMode),
             CMD_QUIT => Some(TrayAction::Quit),
             _ => None,
         }

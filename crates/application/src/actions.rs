@@ -24,6 +24,7 @@ pub enum UiAction {
 pub enum TrayAction {
     ToggleVisible,
     ToggleExpandedIsland,
+    ToggleGhostMode,
     ResetPosition,
     Quit,
 }
@@ -74,6 +75,7 @@ pub enum AppEffect {
         size_px: (i32, i32),
     },
     SetVisible(bool),
+    SetGhostMode(bool),
     ToggleMediaPlayPause,
     SkipPreviousTrack,
     SkipNextTrack,

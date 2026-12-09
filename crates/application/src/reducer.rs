@@ -3,7 +3,7 @@ use helper_domain::geometry::{Point, Size, VirtualPoint};
 use helper_domain::physics::Spring1D;
 use helper_domain::placement::{
     clamp_window_to_monitor, default_droplet_position, detect_placement_zone, position_for_anchor,
-    resolve_monitor, snap_top_pill_position,
+    resolve_monitor, snap_corner_position, snap_top_pill_position, CORNER_EXIT_DIP,
 };
 
 use crate::actions::{AppEffect, AppInput, TrayAction, UiAction};
@@ -125,7 +125,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
             state.pending_single_click_secs = None;
             match state.mode {
                 BotMode::Droplet | BotMode::TopPill => {
-                    expand_to_island(state, &mut effects);
+                    if !state.placement.is_bottom_corner() {
+                        expand_to_island(state, &mut effects);
+                    }
                 }
                 BotMode::ExpandedIsland | BotMode::FileShelf => {
                     collapse_to_compact(state, &mut effects);
@@ -134,8 +136,10 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
         }
         AppInput::EmptyAreaClicked => match state.mode {
             BotMode::Droplet | BotMode::TopPill => {
-                state.pending_single_click_secs = Some(0.22);
-                effects.push(AppEffect::RequestRedraw);
+                if !state.placement.is_bottom_corner() {
+                    state.pending_single_click_secs = Some(0.22);
+                    effects.push(AppEffect::RequestRedraw);
+                }
             }
             BotMode::FileShelf => {
                 collapse_to_compact(state, &mut effects);
@@ -204,7 +208,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 let next = remaining - dt;
                 if next <= 0.0 {
                     state.pending_single_click_secs = None;
-                    open_file_shelf(state, &mut effects);
+                    if !state.placement.is_bottom_corner() {
+                        open_file_shelf(state, &mut effects);
+                    }
                 } else {
                     state.pending_single_click_secs = Some(next);
                 }
@@ -243,17 +249,51 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 };
 
             let old_size = state.current_physical_size();
+            state.corner_stick.target = if state.mode == BotMode::Droplet
+                && state.placement.is_bottom_corner()
+                && !state.is_drop_hover
+            {
+                if state.snap_pos.is_some() || !state.is_dragging() {
+                    1.0
+                } else {
+                    let scale = state.active_monitor.scale_factor();
+                    let wa = state.active_monitor.work_area;
+                    let dist_bottom =
+                        ((wa.bottom - (state.window_pos.y + old_size.1)) as f32 / scale).max(0.0);
+                    let dist_side = match state.placement {
+                        PlacementZone::BottomLeftCorner => {
+                            ((state.window_pos.x - wa.left) as f32 / scale).max(0.0)
+                        }
+                        PlacementZone::BottomRightCorner => {
+                            ((wa.right - (state.window_pos.x + old_size.0)) as f32 / scale).max(0.0)
+                        }
+                        _ => CORNER_EXIT_DIP,
+                    };
+                    let d = dist_bottom.max(dist_side);
+                    (1.0 - ((d - 14.0) / (CORNER_EXIT_DIP - 14.0)).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+                }
+            } else {
+                0.0
+            };
+
             let screen_changed = state.screen_morph.step(dt);
             let pill_changed = state.pill_morph.step(dt);
             let shelf_changed = state.shelf_morph.step(dt);
             let shelf_h_changed = state.shelf_height_spring.step(dt);
             let drop_hover_changed = state.drop_hover_spring.step(dt);
             let stick_changed = state.ceiling_stick.step(dt);
+            let corner_changed = state.corner_stick.step(dt);
             let hover_changed = state.hover_controls_spring.step(dt);
             state.water_physics.step(dt);
 
             let mut need_rect_apply = false;
-            if screen_changed || pill_changed || shelf_changed || shelf_h_changed || drop_hover_changed {
+            if screen_changed
+                || pill_changed
+                || shelf_changed
+                || shelf_h_changed
+                || drop_hover_changed
+                || corner_changed
+            {
                 let new_size = state.current_physical_size();
                 if new_size != old_size {
                     if let DragState::Dragging {
@@ -276,11 +316,15 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                         );
                         state.anchor_center = window_center(state);
                     } else if let Some((ref mut sx, ref mut sy)) = state.snap_pos {
-                        let target = snap_top_pill_position(
-                            state.anchor_center.x,
-                            new_size,
-                            &state.active_monitor,
-                        );
+                        let target = if state.placement.is_bottom_corner() {
+                            snap_corner_position(state.placement, new_size, &state.active_monitor)
+                        } else {
+                            snap_top_pill_position(
+                                state.anchor_center.x,
+                                new_size,
+                                &state.active_monitor,
+                            )
+                        };
                         sx.target = target.x as f32;
                         sy.target = target.y as f32;
                     } else if !state.is_dragging() {
@@ -335,6 +379,7 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 || shelf_h_changed
                 || drop_hover_changed
                 || stick_changed
+                || corner_changed
                 || hover_changed
                 || need_rect_apply
                 || state.visible
@@ -540,6 +585,11 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                     collapse_to_compact(state, &mut effects);
                 }
             },
+            TrayAction::ToggleGhostMode => {
+                state.config.ghost_mode = !state.config.ghost_mode;
+                effects.push(AppEffect::SetGhostMode(state.config.ghost_mode));
+                effects.push(AppEffect::SaveConfig(state.config.clone()));
+            }
             TrayAction::ResetPosition => {
                 let primary = state
                     .monitors
@@ -550,6 +600,9 @@ pub fn reduce(state: &mut AppState, input: AppInput) -> Vec<AppEffect> {
                 state.active_monitor = primary.clone();
                 state.placement = PlacementZone::Floating;
                 state.pill_morph.target = 0.0;
+                state.corner_stick.target = 0.0;
+                state.corner_side = 0.0;
+                state.snap_pos = None;
                 if state.mode == BotMode::TopPill {
                     state.mode = BotMode::Droplet;
                 }
@@ -612,7 +665,7 @@ fn apply_drag_move(state: &mut AppState, screen: VirtualPoint, effects: &mut Vec
 
     if !matches!(state.mode, BotMode::ExpandedIsland | BotMode::FileShelf) {
         let new_zone =
-            detect_placement_zone(state.window_pos, &state.active_monitor, state.placement);
+            detect_placement_zone(state.window_pos, size_px, &state.active_monitor, state.placement);
         if new_zone != state.placement {
             state.placement = new_zone;
             state.water_physics.apply_morph_splash();
@@ -620,6 +673,11 @@ fn apply_drag_move(state: &mut AppState, screen: VirtualPoint, effects: &mut Vec
                 PlacementZone::TopDock => {
                     state.mode = BotMode::TopPill;
                     state.pill_morph.target = 1.0;
+                }
+                PlacementZone::BottomLeftCorner | PlacementZone::BottomRightCorner => {
+                    state.mode = BotMode::Droplet;
+                    state.pill_morph.target = 0.0;
+                    state.corner_side = new_zone.corner_side();
                 }
                 PlacementZone::Floating => {
                     state.mode = BotMode::Droplet;
@@ -650,12 +708,29 @@ fn finish_drag(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.drag = DragState::Idle;
     refresh_emotion(state);
     if was_dragging_or_resizing {
-        if state.mode == BotMode::TopPill && state.placement == PlacementZone::TopDock {
-            let size_px = state.current_physical_size();
-            let target =
-                snap_top_pill_position(state.anchor_center.x, size_px, &state.active_monitor);
+        let snap_target =
+            if state.mode == BotMode::TopPill && state.placement == PlacementZone::TopDock {
+                let size_px = state.current_physical_size();
+                Some(snap_top_pill_position(
+                    state.anchor_center.x,
+                    size_px,
+                    &state.active_monitor,
+                ))
+            } else if state.mode == BotMode::Droplet && state.placement.is_bottom_corner() {
+                let size_px = state.current_physical_size();
+                Some(snap_corner_position(
+                    state.placement,
+                    size_px,
+                    &state.active_monitor,
+                ))
+            } else {
+                None
+            };
+
+        if let Some(target) = snap_target {
             if (target.x - state.window_pos.x).abs() > 1
                 || (target.y - state.window_pos.y).abs() > 1
+                || state.placement.is_bottom_corner()
             {
                 state.snap_pos = Some((
                     Spring1D {
@@ -705,7 +780,9 @@ fn collapse_to_compact(state: &mut AppState, effects: &mut Vec<AppEffect>) {
     state.pending_single_click_secs = None;
     state.mode = match state.placement {
         PlacementZone::TopDock => BotMode::TopPill,
-        PlacementZone::Floating => BotMode::Droplet,
+        PlacementZone::Floating
+        | PlacementZone::BottomLeftCorner
+        | PlacementZone::BottomRightCorner => BotMode::Droplet,
     };
     state.screen_morph.target = 0.0;
     state.shelf_morph.target = 0.0;
@@ -1209,5 +1286,65 @@ mod tests {
         assert_eq!(state.window_pos.y, 0);
         assert!(state.snap_pos.is_none());
         assert!(state.ceiling_stick.current > 0.90);
+    }
+
+    #[test]
+    fn bottom_corner_tuck_glides_shrinks_ignores_clicks_and_toggles_ghost_mode() {
+        let mut state = multi_monitor_state();
+        assert!(state.config.ghost_mode);
+
+        let origin = state.window_pos;
+        reduce(
+            &mut state,
+            AppInput::PointerDown {
+                local: Point::new(56.0, 56.0),
+                screen: VirtualPoint::new(origin.x + 56, origin.y + 56),
+            },
+        );
+        // Drag near bottom-right corner of primary monitor (1920x1040 work area)
+        reduce(
+            &mut state,
+            AppInput::PointerMoved {
+                local: Point::new(56.0, 56.0),
+                screen: VirtualPoint::new(1920 - 65, 1040 - 65),
+            },
+        );
+        assert_eq!(state.placement, PlacementZone::BottomRightCorner);
+        assert_eq!(state.corner_side, 1.0);
+        assert_eq!(state.mode, BotMode::Droplet);
+
+        reduce(
+            &mut state,
+            AppInput::PointerUp {
+                screen: VirtualPoint::new(1920 - 65, 1040 - 65),
+            },
+        );
+        assert!(state.snap_pos.is_some());
+
+        for _ in 0..90 {
+            reduce(
+                &mut state,
+                AppInput::Tick {
+                    dt_secs: 0.016,
+                    cursor_screen: None,
+                },
+            );
+        }
+        let size_px = state.current_physical_size();
+        assert_eq!(state.window_pos, VirtualPoint::new(1920 - size_px.0, 1040 - size_px.1));
+        assert!(state.corner_stick.current > 0.92);
+        assert!(state.snap_pos.is_none());
+
+        // Passive tucked state ignores click & double-click
+        reduce(&mut state, AppInput::EmptyAreaClicked);
+        assert!(state.pending_single_click_secs.is_none());
+        reduce(&mut state, AppInput::DoubleClick);
+        assert_eq!(state.mode, BotMode::Droplet);
+
+        // Toggle Ghost Mode updates config & emits SetGhostMode + SaveConfig
+        let eff = reduce(&mut state, AppInput::Tray(TrayAction::ToggleGhostMode));
+        assert!(!state.config.ghost_mode);
+        assert!(eff.contains(&AppEffect::SetGhostMode(false)));
+        assert!(eff.iter().any(|e| matches!(e, AppEffect::SaveConfig(c) if !c.ghost_mode)));
     }
 }

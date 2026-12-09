@@ -15,8 +15,10 @@ pub struct AppConfig {
     pub island_size: Size,
     pub pill_size: Size,
     pub droplet_size: f32,
+    pub corner_size: f32,
     pub glass_preset: GlassPreset,
     pub glass_opacity: f32,
+    pub ghost_mode: bool,
 }
 
 impl Default for AppConfig {
@@ -26,8 +28,10 @@ impl Default for AppConfig {
             island_size: Size::new(408.0, 224.0),
             pill_size: Size::new(416.0, 68.0),
             droplet_size: 112.0,
+            corner_size: 72.0,
             glass_preset: GlassPreset::Liquid,
             glass_opacity: 0.88,
+            ghost_mode: true,
         }
     }
 }

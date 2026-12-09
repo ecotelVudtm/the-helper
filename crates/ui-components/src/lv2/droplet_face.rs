@@ -32,6 +32,12 @@ impl DropletFace {
         self.shell = self.shell.with_ceiling_stick(stick);
         self
     }
+
+    pub fn with_corner_stick(mut self, stick: f32, side: f32) -> Self {
+        self.shell = self.shell.with_corner_stick(stick, side);
+        self.eyes = self.eyes.with_corner_stick(stick, side);
+        self
+    }
 }
 
 impl Component for DropletFace {

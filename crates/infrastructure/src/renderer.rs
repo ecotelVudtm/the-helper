@@ -423,16 +423,27 @@ impl<'a> D2dCanvas<'a> {
             let cx = rect.x + rect.width * 0.5;
             let cy = rect.y + rect.height * 0.5;
 
+            let cs = params.corner_stick.clamp(0.0, 1.0)
+                * (1.0 - pill_morph.clamp(0.0, 1.0))
+                * (1.0 - screen_morph.clamp(0.0, 1.0));
+            let cside = params.corner_side.clamp(-1.0, 1.0);
+
             let compact_orb_r = rect.width.min(rect.height) * 0.31;
+            let r_corner = rect.width.min(rect.height) * 0.72;
+            let orb_r = compact_orb_r * (1.0 - cs) + r_corner * cs;
+
             let pad = 8.5_f32;
             let stick =
                 ceiling_stick.clamp(0.0, 1.0) * pill_morph.clamp(0.0, 1.0) * (1.0 - screen_morph.clamp(0.0, 1.0));
-            let target_rx = (rect.width * 0.5 - pad - 14.0 * stick).max(compact_orb_r);
-            let target_ry = (rect.height * 0.5 - pad).max(compact_orb_r);
+            let target_rx = (rect.width * 0.5 - pad - 14.0 * stick).max(orb_r);
+            let target_ry = (rect.height * 0.5 - pad).max(orb_r);
 
             let size_blend = screen_morph.max(pill_morph).clamp(0.0, 1.0);
-            let rx = compact_orb_r * (1.0 - size_blend) + target_rx * size_blend;
-            let ry = compact_orb_r * (1.0 - size_blend) + target_ry * size_blend;
+            let rx = orb_r * (1.0 - size_blend) + target_rx * size_blend;
+            let ry = orb_r * (1.0 - size_blend) + target_ry * size_blend;
+
+            let eff_cx = cx + cside * (rect.width * 0.5 - 2.0) * cs;
+            let eff_cy = cy + (rect.height * 0.5 - 2.0) * cs;
 
             let super_exp =
                 2.0 + 2.4 * pill_morph * (1.0 - screen_morph) + 4.2 * screen_morph;
@@ -448,10 +459,20 @@ impl<'a> D2dCanvas<'a> {
                 Point::new(0.0, 0.0)
             };
 
-            let min_x = rect.x + 3.0;
-            let max_x = rect.right() - 3.0;
+            let flush_left = if cside < 0.0 {
+                3.0 * (1.0 - cs) + 0.5 * cs
+            } else {
+                3.0
+            };
+            let flush_right = if cside > 0.0 {
+                3.0 * (1.0 - cs) + 0.5 * cs
+            } else {
+                3.0
+            };
+            let min_x = rect.x + flush_left;
+            let max_x = rect.right() - flush_right;
             let min_y = rect.y + 3.0 * (1.0 - stick) + 0.5 * stick;
-            let max_y = rect.bottom() - 3.0;
+            let max_y = rect.bottom() - (3.0 * (1.0 - cs) + 0.5 * cs);
             let top_knee = 5.0 * (1.0 - stick) + 1.5 * stick;
 
             let mut pts = [D2D_POINT_2F::default(); N];
@@ -474,10 +495,23 @@ impl<'a> D2dCanvas<'a> {
                     sy -= 8.5 * stick * top_t.powf(0.65);
                 }
 
+                // Bottom-corner water-bubble meniscus flare clinging to bottom + side walls
+                let wall_x_t = (ux * cside).clamp(0.0, 1.0);
+                let wall_y_t = uy.clamp(0.0, 1.0);
+                if cs > 0.001 {
+                    if wall_x_t > 0.0 {
+                        sy -= 6.0 * cs * wall_x_t.powf(1.3);
+                    }
+                    if wall_y_t > 0.0 {
+                        sx += cside * 6.0 * cs * wall_y_t.powf(1.3);
+                    }
+                }
+
                 let mut wave = 0.55 * (2.0 * theta + wave_phase).sin()
                     + 0.30 * (3.0 * theta - 1.35 * wave_phase).sin()
                     + 0.15 * (4.0 * theta + 0.8 * wave_phase).cos();
                 wave *= 1.0 - 0.85 * stick * top_t;
+                wave *= 1.0 - 0.85 * cs * wall_x_t.max(wall_y_t);
 
                 let swell_factor = if uy > 0.0 {
                     1.0 + belly_swell * uy
@@ -495,10 +529,20 @@ impl<'a> D2dCanvas<'a> {
                     lean.x * compact_orb_r * 0.22 * height_weight * (1.0 - screen_morph * 0.78);
                 let lean_shift_y = lean.y * compact_orb_r * 0.16 * (1.0 - screen_morph * 0.78);
 
-                let raw_x = cx + sx * wave_scale + lean_shift_x;
-                let raw_y = cy + sy * wave_scale + lean_shift_y;
-                pt.x = soft_clamp(raw_x, min_x, max_x, 5.0);
-                pt.y = soft_clamp(raw_y, min_y, max_y, if uy < 0.0 { top_knee } else { 5.0 });
+                let raw_x = eff_cx + sx * wave_scale + lean_shift_x;
+                let raw_y = eff_cy + sy * wave_scale + lean_shift_y;
+                let x_knee = if (ux * cside) > 0.0 {
+                    5.0 * (1.0 - cs) + 1.2 * cs
+                } else {
+                    5.0
+                };
+                let y_knee = if uy < 0.0 {
+                    top_knee
+                } else {
+                    5.0 * (1.0 - cs) + 1.2 * cs
+                };
+                pt.x = soft_clamp(raw_x, min_x, max_x, x_knee);
+                pt.y = soft_clamp(raw_y, min_y, max_y, y_knee);
             }
 
             add_closed_catmull_rom(&sink, &pts);
@@ -633,12 +677,16 @@ impl<'a> RenderCanvas for D2dCanvas<'a> {
         unsafe {
             let cx = params.rect.x + params.rect.width * 0.5;
             let cy = params.rect.y + params.rect.height * 0.5;
-            let r_orb = params.rect.width.min(params.rect.height) * 0.31;
+            let cs = params.corner_stick.clamp(0.0, 1.0)
+                * (1.0 - params.pill_morph.clamp(0.0, 1.0))
+                * (1.0 - params.screen_morph.clamp(0.0, 1.0));
+            let min_dim = params.rect.width.min(params.rect.height);
+            let r_orb = min_dim * 0.31 * (1.0 - cs) + min_dim * 0.72 * cs;
             let is_orb = params.screen_morph < 0.4 && params.pill_morph < 0.5;
 
             // 1. Soft ambient tinted halo safely inside the overlay surface
-            if params.screen_morph < 0.6 {
-                let halo_alpha = 0.24 * (1.0 - params.screen_morph / 0.6);
+            if params.screen_morph < 0.6 && cs < 0.85 {
+                let halo_alpha = 0.24 * (1.0 - params.screen_morph / 0.6) * (1.0 - cs / 0.85);
                 let halo_rx = (r_orb * 1.32).min(params.rect.width * 0.45);
                 let halo_ry = (r_orb * 1.32).min(params.rect.height * 0.45);
                 let hx = cx + params.lean.x * 3.5;
@@ -661,11 +709,12 @@ impl<'a> RenderCanvas for D2dCanvas<'a> {
                 }
             }
 
-            // 2. Luminous clean liquid body fill (bubble-free round orb + smooth gradient)
+            // 2. Luminous clean liquid body fill (bubble-free round orb + corner bubble gradient)
             if is_orb {
+                let cside = params.corner_side.clamp(-1.0, 1.0);
                 let light_pt = Point::new(
-                    cx - r_orb * 0.22 + params.lean.x * 4.0,
-                    cy - r_orb * 0.24 + params.lean.y * 3.5,
+                    cx + cside * 12.0 * cs - r_orb * 0.22 * (1.0 - cs) + params.lean.x * 4.0,
+                    cy + 12.0 * cs - r_orb * 0.24 * (1.0 - cs) + params.lean.y * 3.5,
                 );
                 if let Some(water_grad) = self.radial_brush(
                     light_pt,

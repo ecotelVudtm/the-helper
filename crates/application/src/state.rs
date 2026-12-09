@@ -7,6 +7,7 @@ use helper_domain::geometry::{MonitorInfo, Point, Size, VirtualPoint};
 use helper_domain::physics::{Spring1D, WaterBodyPhysics};
 use helper_domain::placement::{
     clamp_window_to_monitor, default_droplet_position, detect_placement_zone, resolve_monitor,
+    snap_corner_position,
 };
 
 /// Pointer drag / resize / file-drag-out state machine.
@@ -51,7 +52,11 @@ pub struct AppState {
     pub drop_hover_spring: Spring1D,
     /// Smooth ceiling meniscus adhesion (`0.0` = floating, `1.0` = flush on ceiling).
     pub ceiling_stick: Spring1D,
-    /// Smooth spring glide onto `TopDock` when released.
+    /// Smooth bottom-corner water bubble adhesion (`0.0` = floating, `1.0` = flush in bottom corner).
+    pub corner_stick: Spring1D,
+    /// `-1.0` for bottom-left corner, `+1.0` for bottom-right corner, `0.0` otherwise.
+    pub corner_side: f32,
+    /// Smooth spring glide onto `TopDock` or bottom corners when released.
     pub snap_pos: Option<(Spring1D, Spring1D)>,
     pub hover_controls_spring: Spring1D,
     pub water_physics: WaterBodyPhysics,
@@ -114,16 +119,31 @@ impl AppState {
             (mon.clone(), default_droplet_position(&mon, droplet_size_px))
         };
 
-        let placement = detect_placement_zone(window_pos, &resolved_monitor, PlacementZone::Floating);
+        let droplet_px =
+            resolved_monitor.logical_to_physical(Size::new(config.droplet_size, config.droplet_size));
+        let placement =
+            detect_placement_zone(window_pos, droplet_px, &resolved_monitor, PlacementZone::Floating);
         let (mode, pill_initial) = if placement == PlacementZone::TopDock {
             (BotMode::TopPill, 1.0)
         } else {
             (BotMode::Droplet, 0.0)
         };
+        let corner_initial = if placement.is_bottom_corner() {
+            1.0
+        } else {
+            0.0
+        };
+        let corner_side = placement.corner_side();
 
-        let init_logical = Size::new(config.droplet_size, config.droplet_size)
-            .lerp(config.pill_size, pill_initial);
-        let init_px = resolved_monitor.logical_to_physical(init_logical);
+        let (window_pos, init_px) = if placement.is_bottom_corner() {
+            let corner_px =
+                resolved_monitor.logical_to_physical(Size::new(config.corner_size, config.corner_size));
+            (snap_corner_position(placement, corner_px, &resolved_monitor), corner_px)
+        } else {
+            let init_logical = Size::new(config.droplet_size, config.droplet_size)
+                .lerp(config.pill_size, pill_initial);
+            (window_pos, resolved_monitor.logical_to_physical(init_logical))
+        };
         let anchor_center = VirtualPoint::new(
             window_pos.x + init_px.0 / 2,
             window_pos.y + init_px.1 / 2,
@@ -147,6 +167,8 @@ impl AppState {
             shelf_height_spring: Spring1D::new(initial_shelf_h, 11.0),
             drop_hover_spring: Spring1D::new(0.0, 13.0),
             ceiling_stick: Spring1D::new(stick_initial, 11.0),
+            corner_stick: Spring1D::new(corner_initial, 11.0),
+            corner_side,
             snap_pos: None,
             hover_controls_spring: Spring1D::new(0.0, 16.0),
             water_physics: WaterBodyPhysics::new(),
@@ -197,9 +219,15 @@ impl AppState {
     }
 
     pub fn current_logical_size(&self) -> Size {
-        let swell = 1.0 + 0.24 * self.drop_hover_spring.current.clamp(0.0, 1.0);
+        let hover_t = self.drop_hover_spring.current.clamp(0.0, 1.0);
+        let swell = 1.0 + 0.24 * hover_t;
         let droplet_side = self.config.droplet_size * swell;
-        let droplet = Size::new(droplet_side, droplet_side);
+        let droplet_full = Size::new(droplet_side, droplet_side);
+        let corner_t = self.corner_stick.current.clamp(0.0, 1.0) * (1.0 - hover_t);
+        let droplet = droplet_full.lerp(
+            Size::new(self.config.corner_size, self.config.corner_size),
+            corner_t,
+        );
         let compact = droplet.lerp(self.config.pill_size, self.pill_morph.current.clamp(0.0, 1.0));
         let with_island = compact.lerp(
             self.config.island_size,
@@ -228,6 +256,7 @@ impl AppState {
             || !self.shelf_height_spring.is_settled()
             || !self.drop_hover_spring.is_settled()
             || !self.ceiling_stick.is_settled()
+            || !self.corner_stick.is_settled()
             || self.snap_pos.is_some()
             || !self.hover_controls_spring.is_settled()
             || self.water_physics.is_high_activity()
