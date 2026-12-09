@@ -1,135 +1,140 @@
 # The Helper 💧
 
-> **Giọt nước Dynamic Island & Khay giữ tệp kéo-thả cho Windows 10/11 — viết hoàn toàn bằng Rust thuần (~394 KB).**  
-> Không Electron, không WebView2, không Chromium nhúng. Chỉ 1 file `.exe` duy nhất chạy thẳng trên GPU Windows.
+> **A liquid-orb Dynamic Island & Cross-App File Shelf for Windows 10/11 — written 100% in Pure Native Rust (~398 KB).**  
+> No Electron, no WebView2, no embedded Chromium. Just a single native `.exe` rendered directly on Windows GPU.
 
 [![Language](https://img.shields.io/badge/Rust-Pure%20Native-orange.svg)](#)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6.svg)](#)
-[![License](https://img.shields.io/badge/License-MIT%20%2B%20Credit-2ea44f.svg)](#gi%E1%BA%A5y-ph%C3%A9p--y%C3%AAu-c%E1%BA%A7u-ghi-ngu%E1%BB%93n-license--credit)
+[![License](https://img.shields.io/badge/License-MIT%20%2B%20Credit-2ea44f.svg)](#license--attribution)
 
 ---
 
-## ✨ Bạn làm được gì với The Helper?
+## ✨ What You Can Do with The Helper
 
-Thay vì phải vừa giữ chuột kéo file rồi bấm `Alt+Tab` chuyển qua lại giữa các cửa sổ, hay đang code lại phải chuyển tab để bấm qua bài nhạc — **The Helper** nổi nhẹ như một giọt nước trên màn hình, luôn sẵn sàng ngay dưới con trỏ của bạn:
+Instead of holding down a dragged file while hitting `Alt+Tab` to find the right app, or breaking your flow to switch browser tabs just to skip a song — **The Helper** floats gently like a water droplet on your screen, always ready right under your cursor:
 
-1. **🎵 Điều khiển nhạc & YouTube chạy ngầm (Dynamic Island):**
-   - Tự bắt bài đang phát từ **YouTube (Chrome/Edge/Firefox/Brave/Cốc Cốc), Spotify, VLC, Media Player…** mà **không cần bấm vào tab đó**.
-   - Hiện ảnh bìa, tên bài tự cuộn mượt, nút **Prev / Play-Pause / Next**, **thanh tua nhạc trực tiếp**, đồng hồ, phần trăm pin, và cột sóng nhạc nhảy theo âm lượng thật.
-   - **Tự đổi màu theo bài nhạc:** Màu giọt nước, thanh viên thuốc và thanh điều khiển tự đổi êm sang gam màu chủ đạo của ảnh bìa bài hát đang phát.
-2. **📁 Giữ tạm & kéo-thả tài liệu giữa mọi ứng dụng (File Shelf):**
-   - Kéo bất kỳ tệp hay thư mục nào thả thẳng lên giọt nước → giọt nước **phình to lên**, mở danh sách giữ hộ và hiện một **bong bóng số đếm** nhỏ ở góc trên phải.
-   - Mở sẵn Gmail, Zalo, Discord, Google Drive, Explorer hoặc VS Code → bấm mở khay và **kéo thẳng tài liệu ra thả vào nơi cần gửi**.
-3. **💧 Chuyển động lỏng & dính trần mượt mà:**
-   - Hai mắt liếc theo chuột liên tục không giật, chớp mắt tự nhiên, kéo qua lại có độ nghiêng và gợn sóng nước.
-   - Kéo sát mép trên màn hình sẽ biến thành **thanh viên thuốc bám dính trần** với hai vai loe tự nhiên; kéo xuống dưới lại thu tròn về giọt nước ngay dưới tay bạn.
+1. **🎵 Background Music & YouTube Dynamic Island:**
+   - Automatically detects what's playing from **YouTube (Chrome/Edge/Firefox/Brave/Cốc Cốc), Spotify, VLC, Media Player…** — **without touching or focusing those tabs**.
+   - Displays album artwork, smooth scrolling track title, **Prev / Play-Pause / Next** controls, an **interactive seek bar**, live clock, battery status, and a real-time audio level visualizer.
+   - **Adaptive Song Color:** The water orb, top pill, sliders, and visualizer smoothly shift hue to match the dominant color of the current track's artwork.
+2. **📁 Cross-App Drag-and-Drop File Shelf:**
+   - Drag any file or folder onto the droplet → it **swells up** to welcome the drop, saves the reference in a pop-open shelf, and displays a sleek **mini count bubble** at the top-right.
+   - Switch freely to Gmail, Discord, Zalo, Google Drive, Explorer, or VS Code → click once to open the shelf and **drag files straight out** into your destination.
+3. **💧 Fluid Liquid Physics, Ceiling Pill & Bottom-Corner Tuck:**
+   - Two borderless eyes track your pointer smoothly with zero jitter and blink naturally, while dragging tilts and sloshes the water body.
+   - Drag near the **top edge** to morph into a **ceiling-clinging Dynamic Island pill** with a flared liquid meniscus; pull down to return smoothly to the round orb right under your cursor.
+   - Drag into the **bottom-left or bottom-right corner** to tuck it into a compact **quarter-circle water bubble** clinging flush to the corner edges — minimal footprint, ignores accidental clicks, and expands smoothly when dragged back out.
+4. **👻 Ghost Mode Enabled by Default:**
+   - Automatically hidden from screenshots, screen recordings, screen sharing (Discord, Zoom, Google Meet, Teams, OBS), and virtual cameras — you see it, your viewers don't. You can toggle this anytime via right-click or the System Tray menu.
 
 ---
 
-## 🎮 Hướng dẫn thao tác nhanh
+## 🎮 Quick Controls
 
-| Thao tác | Kết quả |
+| Action | Result |
 | :--- | :--- |
-| **Kéo thả tệp / thư mục vào giọt nước** | Giọt nước phình to đón tệp, thả tay tự mở danh sách giữ tạm & hiện bong bóng số góc trên phải |
-| **Click 1 lần** vào giọt nước / khoảng trống thanh viên thuốc | Mở hoặc đóng **Khay giữ tài liệu** (`FileShelf`) |
-| **Giữ & kéo 1 dòng tệp** ra ngoài khỏi khay | Kéo thả thẳng tài liệu đó sang Chrome, Zalo, Gmail, Explorer, IDE… |
-| **Double-click** vào giọt nước / thanh viên thuốc | Bung rộng **Dynamic Island** (hoặc double-click lần nữa để thu gọn) |
-| **Kéo lên sát mép trên màn hình** | Biến thành thanh **viên thuốc dính trần** (khi thả gần trần sẽ lướt êm lên bám sát mép trên) |
-| **Cuộn con lăn chuột** trên giọt nước / viên thuốc | Chỉnh âm lượng hệ thống (`±4%` mỗi nấc) + hiện thanh Volume HUD trong `1.8s` |
-| **Cuộn con lăn chuột** trong Khay tài liệu (> 5 tệp) | Cuộn xem thêm các tệp đang giữ |
-| **Kéo góc cong dưới phải** (khi bung Dynamic Island) | Đổi kích thước khung (tự lưu lại vị trí & cỡ cho lần sau) |
-| **Click chuột phải** (hoặc biểu tượng System Tray) | Ẩn/hiện bot, thu gọn/mở rộng, đưa về vị trí mặc định hoặc thoát |
+| **Drag & drop files/folders onto the orb** | Orb swells up; releasing opens **File Shelf** and updates the top-right count bubble |
+| **Single-click** the orb or pill empty space | Opens or closes the **File Shelf** |
+| **Drag any item row** out of the shelf | Drops that file directly into Chrome, Gmail, Discord, Zalo, Explorer, IDE… |
+| **Double-click** the orb or pill | Expands into full **Dynamic Island** (double-click again to collapse) |
+| **Drag to the top screen edge** | Morphs into the **Top Pill** (glides flush onto the ceiling meniscus on release) |
+| **Drag into bottom-left / bottom-right corner** | Tucks into a passive **quarter-circle corner bubble** to stay out of the way; drag out to restore |
+| **Scroll mouse wheel** on the orb / pill | Adjusts master system volume (`±4%` per notch) + shows `1.8s` Volume HUD |
+| **Scroll mouse wheel** inside File Shelf (> 5 items) | Scrolls through held files |
+| **Drag the curved bottom-right inner shadow** (Expanded Island) | Resizes the Dynamic Island cleanly (auto-saves size & position) |
+| **Right-click** bot or System Tray icon | Hide/Show bot, Expand/Collapse, Toggle **Ghost Mode**, Reset Position, or Quit |
 
 ---
 
-## 🔍 App chạm vào gì trên Windows & ảnh hưởng thế nào?
+## 🔍 Full Transparency: What It Touches on Windows
 
-Minh bạch 100% — dưới đây là mọi thứ `the-helper` tương tác trên máy bạn:
+100% transparent — here is everything `the-helper` interacts with on your system:
 
-| Thành phần | Windows API sử dụng | Tác động lên máy của bạn |
+| Feature | Windows API Used | Impact on Your System |
 | :--- | :--- | :--- |
-| **Đọc & điều khiển nhạc** | `WinRT SMTC` (`GlobalSystemMediaTransportControls`) | Chỉ đọc tiêu đề, nghệ sĩ, ảnh bìa, timeline đang phát và gửi lệnh Play/Pause/Prev/Next/Seek. **Không bao giờ** đụng vào cửa sổ, tab hay thu nhỏ trình duyệt của bạn. |
-| **Âm lượng & sóng nhạc** | `Win32 WASAPI` (`IAudioEndpointVolume`, `IAudioMeterInformation`, `IPropertyStore`) | Đọc mức âm lượng, trạng thái tắt tiếng, tên loa/tai nghe và biên độ âm thanh thời gian thực để vẽ cột sóng; chỉnh âm lượng khi bạn lăn chuột hoặc kéo thanh slider. |
-| **Giữ & kéo-thả tệp** | `Win32 OLE` (`RegisterDragDrop`, `DoDragDrop`, `DROPEFFECT_COPY \| DROPEFFECT_LINK`) | **Không sao chép hay di chuyển vật lý** tệp gốc của bạn. Khay chỉ lưu **đường dẫn tham chiếu** tới tệp. Bấm xóa (`×`) hoặc thùng rác chỉ bỏ khỏi danh sách tạm, **tệp gốc trên ổ cứng hoàn toàn nguyên vẹn**. |
-| **Giờ & Pin** | `GetLocalTime`, `GetSystemPowerStatus` | Đọc giờ máy và % pin / trạng thái sạc mỗi 1 giây. |
-| **Dữ liệu lưu trên đĩa** | `%LOCALAPPDATA%\the-helper\config.json` & `shelf.json` | Chỉ lưu vị trí, kích thước cửa sổ và danh sách đường dẫn tệp đang giữ. **Không ghi Registry**, **không chạy dịch vụ nền**, tương thích sạch sẽ với Microsoft Store MSIX. |
-| **Mạng & Theo dõi** | **Không có** | **0 kết nối Internet**, **0 telemetry**, **0 thu thập dữ liệu**. Hoạt động offline hoàn toàn. |
+| **Media reading & controls** | `WinRT SMTC` (`GlobalSystemMediaTransportControls`) | Reads active media title, artist, artwork, and timeline, and sends Play/Pause/Prev/Next/Seek commands. **Never** touches, resizes, or steals focus from your browser tabs or windows. |
+| **Volume & audio waves** | `Win32 WASAPI` (`IAudioEndpointVolume`, `IAudioMeterInformation`, `IPropertyStore`) | Reads master volume, mute state, output device name, and live peak amplitude for the visualizer; updates master volume only when you scroll or drag the slider. |
+| **File Shelf drag-and-drop** | `Win32 OLE` (`RegisterDragDrop`, `DoDragDrop`, `DROPEFFECT_COPY \| DROPEFFECT_LINK`) | **Never copies, moves, or modifies** your original files. Only stores file path references. Clicking remove (`×`) or clear (trash) removes only the shelf entry — your disk files remain untouched. |
+| **Ghost Mode (Capture Protection)** | `Win32 SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE` / `WDA_NONE`) | Enabled by default so the overlay stays 100% visible on your monitor while completely invisible to screenshots, OBS, screen shares, and virtual cameras. |
+| **Clock & battery** | `GetLocalTime`, `GetSystemPowerStatus` | Polls local clock and battery percentage/charging status once per second. |
+| **Local storage** | `%LOCALAPPDATA%\the-helper\config.json` & `shelf.json` | Stores window coordinates, dimensions, Ghost Mode preference, and shelf paths only. **Zero Registry edits**, **zero background services**, MSIX clean-uninstall compatible. |
+| **Network & telemetry** | **None** | **0 Internet connections**, **0 telemetry**, **0 data collection**. Works 100% offline. |
 
 ---
 
-## 📊 Đo đạc thực tế
+## 📊 Measured Benchmarks
 
-Đo trực tiếp trên **Windows 11 x64** (`target\release\the-helper.exe`, profile tối ưu dung lượng `opt-level = "s"`, `lto = true`, `strip = true`):
+Measured on **Windows 11 x64** (`target\release\the-helper.exe`, size-optimized release profile `opt-level = "s"`, `lto = true`, `strip = true`):
 
-| Chỉ số | Kết quả đo thực tế | Ghi chú |
+| Metric | Measured Result | Notes |
 | :--- | :--- | :--- |
-| **Dung lượng file `.exe`** | **394.5 KB** (`403,968` bytes) | Chạy độc lập 1 file, không cần runtime cài thêm |
-| **Gói cài đặt `.msix`** | **226.8 KB** (`232,289` bytes) | Đã bao gồm exe + bộ icon PNG chuẩn Microsoft Store |
-| **RAM sử dụng riêng (Private)** | **~36.8 MB** | Bộ nhớ riêng của tiến trình khi đang hiển thị trên desktop |
-| **Working Set (gồm DLL GPU Windows)** | **~58.5 MB** | Bao gồm các DLL đồ họa dùng chung `Direct3D 11` / `Direct2D` / `DirectComposition` |
-| **Số luồng (Threads)** | **5 luồng** | UI STA + GPU renderer, SMTC monitor, WASAPI/System monitor |
-| **CPU khi đang hiển thị & có chuyển động** | **~0.34%** | Đo trung bình 5 giây trên CPU 12 luồng logic |
-| **CPU khi ẩn (`Hide Bot` ở Tray)** | **0%** | Dừng render (`INFINITE` wait) + gọi `IDXGIDevice3::Trim()` giải phóng VRAM |
-| **Kiểm thử tự động** | **21/21 unit tests** + `--self-test` | Đã kiểm tra qua cả pipeline Win32, Direct2D, DirectComposition và OLE `RegisterDragDrop` |
+| **`.exe` binary size** | **398.5 KB** (`408,064` bytes) | Single standalone native executable, zero external runtime required |
+| **`.msix` installer size** | **228.5 KB** (`233,957` bytes) | Includes executable + Microsoft Store PNG icon set |
+| **Private Memory (RAM)** | **~36.8 MB** | Dedicated process memory while visible and animating |
+| **Working Set (incl. Windows GPU DLLs)** | **~58.5 MB** | Includes shared `Direct3D 11` / `Direct2D` / `DirectComposition` system DLLs |
+| **Threads** | **5 threads** | UI STA + GPU renderer, SMTC monitor, WASAPI/System monitor |
+| **Active CPU usage** | **~0.34%** | 5-second average on a 12-logical-core CPU while visible & animating |
+| **Idle CPU when hidden (`Hide Bot`)** | **0%** | Pauses render loop (`INFINITE` wait) + calls `IDXGIDevice3::Trim()` to trim VRAM |
+| **Automated verification** | **23/23 unit tests** + `--self-test` | Covers domain physics/placement, reducer state machine, UI views, Win32/D2D/DComp & OLE DragDrop |
 
-> *So sánh nhanh: một app desktop phổ biến nền Electron thường chiếm 150–350 MB RAM và hàng chục MB dung lượng đĩa. Việc viết thuần Rust + Win32 GPU giúp The Helper gọn bằng ~1/10 bộ nhớ và mở lên gần như tức thì.*
+> *Comparison: typical Electron-based desktop widgets consume 150–350 MB RAM and tens of MBs on disk. Writing in pure Rust directly against Windows GPU APIs keeps The Helper at ~1/10th the memory footprint with instant startup.*
 
 ---
 
-## 🚀 Cài đặt & Tự Build
+## 🚀 Install & Build from Source
 
-### Cách 1: Chạy trực tiếp hoặc cài MSIX
-- Tải file đóng gói `the-helper_0.1.0.0_x64.msix` (hoặc build từ mã nguồn bên dưới) để cài chuẩn Windows 10/11, hoặc chạy thẳng `the-helper.exe`.
+### Option 1: Prebuilt Binary or MSIX
+- Install the packaged `the-helper_0.1.0.0_x64.msix` (or build from source below), or run `the-helper.exe` directly.
 
-### Cách 2: Tự build từ mã nguồn (Windows + Rust toolchain)
+### Option 2: Build from Source (Windows + Rust Toolchain)
 ```powershell
 git clone https://github.com/ecotelVudtm/the-helper.git
 cd the-helper
 
-# Chạy toàn bộ unit test thuần Rust & kiểm tra Clippy
+# Run all workspace unit tests & Clippy lints
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 
-# Build bản release (tối ưu dung lượng & tốc độ)
+# Build optimized release binary
 cargo build --release -p the-helper
 
-# Kiểm tra pipeline Win32 + DirectComposition + Direct2D + OLE DragDrop
+# Verify Win32 + DirectComposition + Direct2D + OLE DragDrop pipeline
 .\target\release\the-helper.exe --self-test
 
-# Đóng gói thành Microsoft Store MSIX (cần Windows SDK MakeAppx)
+# Package as Microsoft Store MSIX (requires Windows SDK MakeAppx)
 .\packaging\msix\build-msix.ps1
 ```
 
 ---
 
 <details>
-<summary><b>🛠️ Kiến trúc kỹ thuật (dành cho lập trình viên muốn đọc hoặc mở rộng code)</b></summary>
+<summary><b>🛠️ Technical Architecture (for developers reading or extending the codebase)</b></summary>
 
-Dự án áp dụng **Clean Architecture** qua Cargo Workspace 6 crate, chiều phụ thuộc hướng vào lõi (`app` → `infrastructure` / `ui-components` / `application` → `ui-core` → `domain`):
+The project enforces **Clean Architecture** across a 6-crate Cargo Workspace with strict inward dependencies (`app` → `infrastructure` / `ui-components` / `application` → `ui-core` → `domain`):
 
-| Crate | Tầng | Độ an toàn | Vai trò |
+| Crate | Layer | Safety | Responsibility |
 | :--- | :--- | :--- | :--- |
-| `crates/domain` | Domain | 0 deps, 0 `unsafe` | Hình học đa màn hình, vật lý lò xo 2 bậc, trích xuất màu nhạc, model `FileShelf` |
-| `crates/application` | Application | 0 `unsafe` | `AppState`, ports, reducer thuần xử lý chuyển động, SMTC, WASAPI, kéo-thả tệp |
-| `crates/ui-core` | UI Core | 0 `unsafe` | Design tokens, trait `RenderCanvas` + `MockCanvas`, Base Lv0 (`DropletShape`, `MarqueeText`, `Stack`, `Interactive`…) |
-| `crates/ui-components` | UI Components | 0 `unsafe` | Phân tầng chặt `Lv1 Atoms` (`BotEyes`, `CountBubble`, `ShelfFileRow`, `ProgressSlider`, `AudioVisualizer`) → `Lv2 Molecules` (`TopPillBar`, `IslandMediaDeck`, `IslandUtilityStrip`) → `Lv3 Views` (`DropletBotView`, `TopPillView`, `ExpandedIslandView`, `FileShelfView`) |
-| `crates/infrastructure` | Infrastructure | Win32 / GPU | `Direct3D 11`, `Direct2D`, `DirectWrite`, `DirectComposition`, `IDropTarget` / `DoDragDrop`, WinRT SMTC, WASAPI, Tray, JSON Store |
-| `crates/app` | Composition Root | Entrypoint | Kết nối các thành phần và chạy vòng lặp `MsgWaitForMultipleObjectsEx` |
+| `crates/domain` | Domain | 0 deps, 0 `unsafe` | Multi-monitor geometry, corner/top-dock hysteresis, second-order spring & water physics, artwork color extraction, `FileShelf` models |
+| `crates/application` | Application | 0 `unsafe` | `AppState`, trait ports, pure state reducer handling animations, SMTC, WASAPI, Ghost Mode, and file shelf drags |
+| `crates/ui-core` | UI Core | 0 `unsafe` | Design tokens, `RenderCanvas` + `MockCanvas`, Base Lv0 primitives (`DropletShape`, `MarqueeText`, `Stack`, `Interactive`…) |
+| `crates/ui-components` | UI Components | 0 `unsafe` | Strict hierarchy: `Lv1 Atoms` (`BotEyes`, `CountBubble`, `ShelfFileRow`, `ProgressSlider`, `AudioVisualizer`) → `Lv2 Molecules` (`TopPillBar`, `IslandMediaDeck`, `IslandUtilityStrip`) → `Lv3 Views` (`DropletBotView`, `TopPillView`, `ExpandedIslandView`, `FileShelfView`) |
+| `crates/infrastructure` | Infrastructure | Win32 / GPU | `Direct3D 11`, `Direct2D`, `DirectWrite`, `DirectComposition`, `IDropTarget` / `DoDragDrop`, `SetWindowDisplayAffinity`, WinRT SMTC, WASAPI, Tray, JSON Store |
+| `crates/app` | Composition Root | Entrypoint | Wires adapters and runs the `MsgWaitForMultipleObjectsEx` event loop |
 
 </details>
 
 ---
 
-## 📜 Giấy phép & Yêu cầu ghi nguồn (License & Credit)
+## 📜 License & Attribution
 
-Dự án được phát hành theo giấy phép **MIT License** — xem chi tiết trong file [LICENSE](./LICENSE).
+Released under the **MIT License** — see [LICENSE](./LICENSE) for full terms.
 
-### ⚠️ Lưu ý khi clone, fork hoặc sao chép lại
-Bạn **hoàn toàn được phép** tải về, học hỏi, chỉnh sửa, đóng gói hoặc phát triển sản phẩm mới từ mã nguồn này theo điều khoản MIT. **Tuy nhiên**, nếu bạn **clone, fork, sao chép ý tưởng/mã nguồn hoặc làm lại dưới bất kỳ hình thức nào**, vui lòng **giữ lại thông báo bản quyền và ghi nguồn (Credit) cho tác giả** trong phần giới thiệu / `README.md` / mục *About* của dự án bạn:
+### ⚠️ Note on Cloning, Forking, or Adapting
+You are **free to** download, study, modify, package, or build new products from this codebase under the MIT License. **However**, if you **clone, fork, copy, or recreate any part of this project**, please **preserve the copyright notice and give clear credit (Attribution) to the original author** in your project's `README.md` / *About* section:
 
 ```text
-Tác giả gốc (Original Author): Đặng Thái Minh Vũ (@ecotelVudtm)
-Kho lưu trữ gốc: https://github.com/ecotelVudtm/the-helper
+Original Author: Đặng Thái Minh Vũ (@ecotelVudtm)
+Original Repository: https://github.com/ecotelVudtm/the-helper
 ```
 
-Cảm ơn bạn đã tôn trọng công sức xây dựng dự án! 💧
+Thank you for respecting the work behind this project! 💧
